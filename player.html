@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Anivexa Player</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; background: #111; color: #eee; }
+  input, button, select { font-size: 1rem; padding: .5rem; }
+  input { width: 200px; background: #222; color: #eee; border: 1px solid #444; border-radius: 4px; }
+  select { background: #222; color: #eee; border: 1px solid #444; border-radius: 4px; }
+  button { background: #e50914; color: #fff; border: none; border-radius: 4px; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: wait; }
+  #status { margin: 1rem 0; color: #aaa; min-height: 1.5em; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: .9rem; }
+  video { width: 100%; background: #000; border-radius: 6px; }
+  .row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+</style>
+</head>
+<body>
+
+<h1>Anivexa Player</h1>
+
+<div class="row">
+  <input id="anilistId" type="number" placeholder="AniList ID" value="154587">
+  <select id="provider">
+    <option value="anizone">anizone</option>
+    <option value="anihq">anihq</option>
+    <option value="animeheaven">animeheaven</option>
+    <option value="kaa">kaa</option>
+    <option value="reanime">reanime (encrypted, may fail)</option>
+  </select>
+  <select id="mode">
+    <option value="sub">sub</option>
+    <option value="dub">dub</option>
+  </select>
+  <button id="play">Play episode 1</button>
+</div>
+
+<div id="status">Idle.</div>
+<video id="video" controls playsinline></video>
+
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<script>
+const API_BASE = "http://localhost:4000";
+
+const $ = (id) => document.getElementById(id);
+const statusEl = $("status");
+const video = $("video");
+let hls = null;
+
+function setStatus(msg) { statusEl.textContent = msg; }
+function destroyHls() { if (hls) { hls.destroy(); hls = null; } }
+
+function proxyUrl(url, ref) {
+  return `${API_BASE}/proxy?url=${encodeURIComponent(url)}&ref=${encodeURIComponent(ref || "")}`;
+}
+
+function playUrl(url) {
+  return new Promise((resolve, reject) => {
+    destroyHls();
+    video.removeAttribute("src");
+    video.load();
+
+    if (window.Hls && Hls.isSupported()) {
+      hls = new Hls();
+      let settled = false;
+      hls.loadSource(url);
+      hls.attachMedia(video);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (settled) return;
+        settled = true;
+        video.play().catch(() => {});
+        resolve();
+      });
+      hls.on(Hls.Events.ERROR, (_, data) => {
+        if (settled || !data.fatal) return;
+        settled = true;
+        reject(new Error("HLS " + data.type + " / " + data.details));
+      });
+    } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      video.src = url;
+      video.play().then(resolve).catch(reject);
+    } else {
+      reject(new Error("Browser cannot play HLS."));
+    }
+  });
+}
+
+async function play() {
+  const id       = $("anilistId").value.trim();
+  const provider = $("provider").value;
+  const mode     = $("mode").value;
+
+  if (!id) { setStatus("Enter an AniList ID."); return; }
+
+  $("play").disabled = true;
+  destroyHls();
+  video.removeAttribute("src");
+  video.load();
+
+  try {
+    // 1) episodes
+    setStatus(`Fetching episode list from ${provider}…`);
+    const epRes = await fetch(`${API_BASE}/episodes/${provider}/${id}`);
+    if (!epRes.ok) throw new Error(`episodes HTTP ${epRes.status}`);
+    const data = await epRes.json();
+
+    const providerBlock = data[provider] || {};
+    const audioBlock = providerBlock.episodes?.[mode] || [];
+    const list = Array.isArray(audioBlock) ? audioBlock : [];
+
+    if (!list.length) {
+      const availProviders = Object.keys(data).filter(k => data[k]?.episodes);
+      const availAudio = Object.keys(providerBlock.episodes || {});
+      if (mode === "dub" && availAudio.includes("sub")) {
+        setStatus(`No dub for ${provider}, retrying with sub…`);
+        $("mode").value = "sub";
+        $("play").disabled = false;
+        return play();
+      }
+      throw new Error(
+        `No ${mode} episodes for ${provider}.\n` +
+        `Providers in response: [${availProviders.join(", ")}]\n` +
+        `Audio keys for ${provider}: [${availAudio.join(", ")}]`
+      );
+    }
+
+    // 2) episode 1
+    const ep = list.find(e => Number(e.number ?? e.sourceNumber) === 1) || list[0];
+    const epNum = ep.sourceNumber ?? ep.number ?? 1;
+    const epTitle = ep.title ? ` – ${ep.title}` : "";
+
+    const watchUrl = `${API_BASE}/watch/${provider}/${id}/${mode}/${provider}-${epNum}`;
+    setStatus(`Fetching stream…\n${watchUrl}`);
+    const wRes = await fetch(watchUrl);
+    if (!wRes.ok) throw new Error(`watch HTTP ${wRes.status} at ${watchUrl}`);
+    const stream = await wRes.json();
+
+    const streams = Array.isArray(stream.streams) ? stream.streams : [];
+    if (!streams.length) {
+      throw new Error("No `streams` in /watch response:\n" + JSON.stringify(stream).slice(0, 400));
+    }
+
+    const chosen =
+      streams.find(s => s.type === "hls" || (s.url || "").includes(".m3u8")) ||
+      streams[0];
+    const src = chosen.url;
+    if (!src) throw new Error("Chosen stream has no url:\n" + JSON.stringify(chosen).slice(0, 400));
+
+    const referer = provider === "anizone" ? "https://anizone.to/" : `https://${provider}.to/`;
+
+    // 3) play through the proxy (direct fails CORS for anizone's CDN)
+    const viaProxy = proxyUrl(src, referer);
+    console.log("Playing via proxy:", viaProxy);
+    setStatus(`Playing ep ${epNum}${epTitle}\nServer: ${chosen.server || "?"}\nProxy: ${viaProxy}`);
+
+    await playUrl(viaProxy);
+    setStatus(`▶ Playing ep ${epNum}${epTitle}\nServer: ${chosen.server || "?"}\n(via proxy)`);
+  } catch (err) {
+    console.error(err);
+    setStatus("Error: " + err.message);
+  } finally {
+    $("play").disabled = false;
+  }
+}
+
+$("play").addEventListener("click", play);
+</script>
+</body>
+</html>

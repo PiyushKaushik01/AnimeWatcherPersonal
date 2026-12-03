@@ -1,7 +1,8 @@
 import "dotenv/config";
 import http from "node:http";
+import https from "node:https";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, URL as NodeURL } from "node:url";
 import { dirname, join } from "node:path";
 import worker from "./index.js";
 import { compress, applyCompression } from "./core/compress.js";
@@ -14,10 +15,11 @@ const API_VERSION = "2.3";
 const __dir = dirname(fileURLToPath(import.meta.url));
 
 const STATIC = {
-  "/":           { file: "docs/landing.html", mime: "text/html" },
-  "/docs":       { file: "docs/index.html",   mime: "text/html" },
-  "/style.css":  { file: "docs/style.css",    mime: "text/css"  },
-  "/logo.svg":   { file: "docs/logo.svg",     mime: "image/svg+xml" },
+  "/":            { file: "docs/landing.html", mime: "text/html" },
+  "/docs":        { file: "docs/index.html",   mime: "text/html" },
+  "/style.css":   { file: "docs/style.css",    mime: "text/css"  },
+  "/logo.svg":    { file: "docs/logo.svg",     mime: "image/svg+xml" },
+  "/player.html": { file: "player.html",       mime: "text/html" },
 };
 
 async function serveStatic(req, res, entry) {
@@ -65,6 +67,74 @@ const server = http.createServer(async (req, res) => {
 
   applyCors(req, res);
   if (handlePreflight(req, res)) return;
+
+  // --- HLS proxy (must run before the worker) ---
+    // --- HLS proxy ---
+  if (req.method === "GET" && req.url.startsWith("/proxy")) {
+    const qs = new NodeURL(req.url, `http://${req.headers.host}`);
+    const target  = qs.searchParams.get("url");
+    const referer = qs.searchParams.get("ref") || "https://anizone.to/";
+    if (!target) { res.writeHead(400); return res.end("missing url"); }
+
+    const lib = target.startsWith("https") ? https : http;
+    const opts = {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+        "Referer": referer,
+        "Origin": (() => { try { return new NodeURL(referer).origin; } catch { return ""; } })(),
+        "Accept": "*/*",
+      },
+    };
+
+    const upstream = lib.get(target, opts, (up) => {
+      const ct = (up.headers["content-type"] || "").toLowerCase();
+      const isPlaylist = target.includes(".m3u8") || ct.includes("mpegurl") || ct.includes("m3u8");
+
+      if (isPlaylist) {
+        let body = "";
+        up.setEncoding("utf8");
+        up.on("data", (c) => (body += c));
+        up.on("end", () => {
+          if (!body.trim().startsWith("#EXTM3U")) {
+            res.writeHead(502, { "Content-Type": "text/plain" });
+            return res.end("upstream did not return an m3u8:\n" + body.slice(0, 500));
+          }
+          const base = new NodeURL(target);
+          const rewritten = body.split("\n").map((line) => {
+            const l = line.trim();
+            if (!l) return line;
+            if (l.startsWith("#")) {
+              return line.replace(/URI="([^"]+)"/g, (_, u) => {
+                const abs = new NodeURL(u, base).toString();
+                return `URI="/proxy?url=${encodeURIComponent(abs)}&ref=${encodeURIComponent(referer)}"`;
+              });
+            }
+            const abs = new NodeURL(l, base).toString();
+            return `/proxy?url=${encodeURIComponent(abs)}&ref=${encodeURIComponent(referer)}`;
+          }).join("\n");
+          res.writeHead(200, {
+            "Content-Type": "application/vnd.apple.mpegurl",
+            "Access-Control-Allow-Origin": "*",
+            "Cache-Control": "no-cache",
+          });
+          res.end(rewritten);
+        });
+      } else {
+        res.writeHead(200, {
+          "Content-Type": up.headers["content-type"] || "video/mp2t",
+          "Access-Control-Allow-Origin": "*",
+        });
+        up.pipe(res);
+      }
+    });
+
+    upstream.on("error", (e) => {
+      if (!res.headersSent) res.writeHead(502, { "Content-Type": "text/plain" });
+      res.end("proxy error: " + e.message);
+    });
+    return;
+  }
+  // --- end HLS proxy ---
 
   const pathname = req.url.split("?")[0];
   const staticEntry = STATIC[pathname];
