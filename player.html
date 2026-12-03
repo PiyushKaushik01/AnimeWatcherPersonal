@@ -42,10 +42,11 @@
 <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
 <script>
 const API_BASE = "http://localhost:4000";
+
+// ONLY THE TWO RELIABLE PROVIDERS
 const PROVIDER_KEYS = [
-  "anihq", "reanime", "anikoto", "animegg", "animenosub", 
-  "anizone", "aniwaves", "pahenime", "kaa", "animedunya", 
-  "animeonsen", "anipm", "animeheaven", "mmani"
+  "anihq",    
+  "kaa"      
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -53,14 +54,13 @@ const statusEl = $("status");
 const video = $("video");
 const providerSelect = $("provider");
 let hls = null;
-let globalScores = {}; // Stores the JSON data
+let globalScores = {};
 
 // --- SERVER JSON SCORING SYSTEM ---
 async function loadScores() {
   try {
     const res = await fetch(`${API_BASE}/api/scores`);
     const data = await res.json();
-    // Fill in missing providers with 0
     PROVIDER_KEYS.forEach(k => {
       if (!data[k]) data[k] = { score: 0, history: [] };
     });
@@ -78,14 +78,11 @@ async function saveScores() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(globalScores)
     });
-  } catch (e) {
-    console.error("Failed to save scores", e);
-  }
+  } catch (e) {}
 }
 
 function updateProviderUI() {
   const currentVal = providerSelect.value;
-  // Sort by Score desc
   const sorted = [...PROVIDER_KEYS].sort((a, b) => globalScores[b].score - globalScores[a].score);
   
   providerSelect.innerHTML = "";
@@ -112,17 +109,24 @@ providerSelect.addEventListener("change", updateScoreBadge);
 // --- PLAYER LOGIC ---
 function setStatus(msg) { statusEl.textContent = msg; }
 function appendStatus(msg) { statusEl.textContent += "\n" + msg; }
+
 function destroyHls() { if (hls) { hls.destroy(); hls = null; } }
 
 function proxyUrl(url, ref) {
   return `${API_BASE}/proxy?url=${encodeURIComponent(url)}&ref=${encodeURIComponent(ref || "")}`;
 }
 
-function playUrl(url) {
+function playUrl(url, isMp4 = false) {
   return new Promise((resolve, reject) => {
     destroyHls();
     video.removeAttribute("src");
     video.load();
+
+    if (isMp4) {
+      video.src = url;
+      video.play().then(resolve).catch(reject);
+      return;
+    }
 
     if (window.Hls && Hls.isSupported()) {
       hls = new Hls({ manifestLoadingTimeOut: 10000, levelLoadingTimeOut: 10000 });
@@ -183,14 +187,17 @@ async function tryProvider(provider, id, mode) {
   const src = chosen.url;
   if (!src) throw new Error("Stream had no url.");
 
+  const isMp4 = src.includes(".mp4") || chosen.type === "mp4";
+
+  // PERFECT REFERERS FOR OUR TWO PROVIDERS
   const referer = 
-    provider === "anizone" ? "https://anizone.to/" :
     provider === "anihq" ? "https://anihq.to/" :
-    provider === "animeheaven" ? "https://animeheaven.me/" :
+    provider === "kaa" ? "https://krussdomi.com/" :
     `https://${provider}.to/`;
 
   const viaProxy = proxyUrl(src, referer);
-  await playUrl(viaProxy);
+  
+  await playUrl(viaProxy, isMp4);
   
   return `▶ Playing ep ${epNum}${epTitle}\nServer: ${chosen.server || "?"} (${provider})\nMode: ${mode}`;
 }
@@ -210,7 +217,7 @@ async function autoPlay() {
   let startIndex = sortedProviders.indexOf(providerSelect.value);
   if (startIndex < 0) startIndex = 0;
 
-  setStatus(`Searching ID ${id} (Sorted by Best Score)...`);
+  setStatus(`Searching ID ${id}...`);
 
   for (let i = 0; i < sortedProviders.length; i++) {
     const idx = (startIndex + i) % sortedProviders.length;
@@ -221,12 +228,11 @@ async function autoPlay() {
     try {
       const successMsg = await tryProvider(provider, id, mode);
       
-      // SUCCESS: Add point if not in history
       if (!globalScores[provider].history.includes(id)) {
         globalScores[provider].score += 1;
         globalScores[provider].history.push(id);
         appendStatus(`  ⭐ New anime! Score +1 (Now: ${globalScores[provider].score})`);
-        await saveScores(); // Write to JSON
+        await saveScores();
       } else {
         appendStatus(`  (Already in history, no points)`);
       }
@@ -239,15 +245,14 @@ async function autoPlay() {
       return;
       
     } catch (err) {
-      // FAILURE: Subtract point
       globalScores[provider].score -= 1;
       appendStatus(`  ❌ ${err.message} (Score -1 -> ${globalScores[provider].score})`);
-      await saveScores(); // Write to JSON
+      await saveScores();
     }
   }
 
   updateProviderUI();
-  setStatus(`❌ Failed across all providers.`);
+  setStatus(`❌ Failed across both providers.`);
   $("play").disabled = false;
 }
 
