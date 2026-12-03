@@ -9,10 +9,12 @@
   input { width: 200px; background: #222; color: #eee; border: 1px solid #444; border-radius: 4px; }
   select { background: #222; color: #eee; border: 1px solid #444; border-radius: 4px; }
   button { background: #e50914; color: #fff; border: none; border-radius: 4px; cursor: pointer; }
+  button.secondary { background: #444; }
   button:disabled { opacity: .5; cursor: wait; }
-  #status { margin: 1rem 0; color: #aaa; min-height: 1.5em; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: .9rem; }
+  #status { margin: 1rem 0; color: #aaa; min-height: 4em; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: .9rem; line-height: 1.4; }
   video { width: 100%; background: #000; border-radius: 6px; }
-  .row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+  .row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-bottom: 1rem;}
+  .score-badge { font-size: 0.8rem; padding: 0.2rem 0.5rem; border-radius: 4px; background: #333; margin-left: 0.5rem; }
 </style>
 </head>
 <body>
@@ -21,33 +23,95 @@
 
 <div class="row">
   <input id="anilistId" type="number" placeholder="AniList ID" value="154587">
-  <select id="provider">
-    <option value="anizone">anizone</option>
-    <option value="anihq">anihq</option>
-    <option value="animeheaven">animeheaven</option>
-    <option value="kaa">kaa</option>
-    <option value="reanime">reanime (encrypted, may fail)</option>
-  </select>
   <select id="mode">
     <option value="sub">sub</option>
     <option value="dub">dub</option>
   </select>
-  <button id="play">Play episode 1</button>
+  <button id="play">Auto-Play Episode 1</button>
+  <button id="next" class="secondary" disabled>Next Provider ⏭</button>
 </div>
 
-<div id="status">Idle.</div>
+<div class="row">
+  <select id="provider"></select>
+  <span id="current-score" class="score-badge">Score: 0</span>
+</div>
+
+<div id="status">Loading scores from server...</div>
 <video id="video" controls playsinline></video>
 
 <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
 <script>
 const API_BASE = "http://localhost:4000";
+const PROVIDER_KEYS = [
+  "anihq", "reanime", "anikoto", "animegg", "animenosub", 
+  "anizone", "aniwaves", "pahenime", "kaa", "animedunya", 
+  "animeonsen", "anipm", "animeheaven", "mmani"
+];
 
 const $ = (id) => document.getElementById(id);
 const statusEl = $("status");
 const video = $("video");
+const providerSelect = $("provider");
 let hls = null;
+let globalScores = {}; // Stores the JSON data
 
+// --- SERVER JSON SCORING SYSTEM ---
+async function loadScores() {
+  try {
+    const res = await fetch(`${API_BASE}/api/scores`);
+    const data = await res.json();
+    // Fill in missing providers with 0
+    PROVIDER_KEYS.forEach(k => {
+      if (!data[k]) data[k] = { score: 0, history: [] };
+    });
+    globalScores = data;
+    updateProviderUI();
+  } catch (e) {
+    setStatus("Error loading scores: " + e.message);
+  }
+}
+
+async function saveScores() {
+  try {
+    await fetch(`${API_BASE}/api/scores`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(globalScores)
+    });
+  } catch (e) {
+    console.error("Failed to save scores", e);
+  }
+}
+
+function updateProviderUI() {
+  const currentVal = providerSelect.value;
+  // Sort by Score desc
+  const sorted = [...PROVIDER_KEYS].sort((a, b) => globalScores[b].score - globalScores[a].score);
+  
+  providerSelect.innerHTML = "";
+  sorted.forEach(p => {
+    const opt = document.createElement("option");
+    opt.value = p;
+    opt.textContent = `${p} (${globalScores[p].score})`;
+    providerSelect.appendChild(opt);
+  });
+  
+  if (sorted.includes(currentVal)) providerSelect.value = currentVal;
+  updateScoreBadge();
+}
+
+function updateScoreBadge() {
+  const p = providerSelect.value;
+  if (p && globalScores[p]) {
+    $("current-score").textContent = `Score: ${globalScores[p].score}`;
+  }
+}
+
+providerSelect.addEventListener("change", updateScoreBadge);
+
+// --- PLAYER LOGIC ---
 function setStatus(msg) { statusEl.textContent = msg; }
+function appendStatus(msg) { statusEl.textContent += "\n" + msg; }
 function destroyHls() { if (hls) { hls.destroy(); hls = null; } }
 
 function proxyUrl(url, ref) {
@@ -61,7 +125,7 @@ function playUrl(url) {
     video.load();
 
     if (window.Hls && Hls.isSupported()) {
-      hls = new Hls();
+      hls = new Hls({ manifestLoadingTimeOut: 10000, levelLoadingTimeOut: 10000 });
       let settled = false;
       hls.loadSource(url);
       hls.attachMedia(video);
@@ -85,85 +149,120 @@ function playUrl(url) {
   });
 }
 
-async function play() {
-  const id       = $("anilistId").value.trim();
-  const provider = $("provider").value;
-  const mode     = $("mode").value;
+async function tryProvider(provider, id, mode) {
+  const epRes = await fetch(`${API_BASE}/episodes/${provider}/${id}`);
+  if (!epRes.ok) throw new Error(`HTTP ${epRes.status}`);
+  const data = await epRes.json();
 
+  const providerBlock = data[provider] || {};
+  let audioBlock = providerBlock.episodes?.[mode] || [];
+  let list = Array.isArray(audioBlock) ? audioBlock : [];
+
+  if (!list.length && mode === "dub" && providerBlock.episodes?.sub?.length) {
+    appendStatus(`No dub, trying sub...`);
+    audioBlock = providerBlock.episodes.sub;
+    list = Array.isArray(audioBlock) ? audioBlock : [];
+    mode = "sub";
+  }
+
+  if (!list.length) throw new Error(`No ${mode} episodes found.`);
+
+  const ep = list.find(e => Number(e.number ?? e.sourceNumber) === 1) || list[0];
+  const epNum = ep.sourceNumber ?? ep.number ?? 1;
+  const epTitle = ep.title ? ` – ${ep.title}` : "";
+
+  const watchUrl = `${API_BASE}/watch/${provider}/${id}/${mode}/${provider}-${epNum}`;
+  const wRes = await fetch(watchUrl);
+  if (!wRes.ok) throw new Error(`watch HTTP ${wRes.status}`);
+  const stream = await wRes.json();
+
+  const streams = Array.isArray(stream.streams) ? stream.streams : [];
+  if (!streams.length) throw new Error("No streams returned.");
+
+  const chosen = streams.find(s => s.type === "hls" || (s.url || "").includes(".m3u8")) || streams[0];
+  const src = chosen.url;
+  if (!src) throw new Error("Stream had no url.");
+
+  const referer = 
+    provider === "anizone" ? "https://anizone.to/" :
+    provider === "anihq" ? "https://anihq.to/" :
+    provider === "animeheaven" ? "https://animeheaven.me/" :
+    `https://${provider}.to/`;
+
+  const viaProxy = proxyUrl(src, referer);
+  await playUrl(viaProxy);
+  
+  return `▶ Playing ep ${epNum}${epTitle}\nServer: ${chosen.server || "?"} (${provider})\nMode: ${mode}`;
+}
+
+async function autoPlay() {
+  const id = $("anilistId").value.trim();
+  const mode = $("mode").value;
   if (!id) { setStatus("Enter an AniList ID."); return; }
 
   $("play").disabled = true;
+  $("next").disabled = true;
   destroyHls();
   video.removeAttribute("src");
   video.load();
+  
+  const sortedProviders = [...PROVIDER_KEYS].sort((a, b) => globalScores[b].score - globalScores[a].score);
+  let startIndex = sortedProviders.indexOf(providerSelect.value);
+  if (startIndex < 0) startIndex = 0;
 
-  try {
-    // 1) episodes
-    setStatus(`Fetching episode list from ${provider}…`);
-    const epRes = await fetch(`${API_BASE}/episodes/${provider}/${id}`);
-    if (!epRes.ok) throw new Error(`episodes HTTP ${epRes.status}`);
-    const data = await epRes.json();
+  setStatus(`Searching ID ${id} (Sorted by Best Score)...`);
 
-    const providerBlock = data[provider] || {};
-    const audioBlock = providerBlock.episodes?.[mode] || [];
-    const list = Array.isArray(audioBlock) ? audioBlock : [];
-
-    if (!list.length) {
-      const availProviders = Object.keys(data).filter(k => data[k]?.episodes);
-      const availAudio = Object.keys(providerBlock.episodes || {});
-      if (mode === "dub" && availAudio.includes("sub")) {
-        setStatus(`No dub for ${provider}, retrying with sub…`);
-        $("mode").value = "sub";
-        $("play").disabled = false;
-        return play();
+  for (let i = 0; i < sortedProviders.length; i++) {
+    const idx = (startIndex + i) % sortedProviders.length;
+    const provider = sortedProviders[idx];
+    
+    appendStatus(`Trying ${provider} (Score: ${globalScores[provider].score})...`);
+    
+    try {
+      const successMsg = await tryProvider(provider, id, mode);
+      
+      // SUCCESS: Add point if not in history
+      if (!globalScores[provider].history.includes(id)) {
+        globalScores[provider].score += 1;
+        globalScores[provider].history.push(id);
+        appendStatus(`  ⭐ New anime! Score +1 (Now: ${globalScores[provider].score})`);
+        await saveScores(); // Write to JSON
+      } else {
+        appendStatus(`  (Already in history, no points)`);
       }
-      throw new Error(
-        `No ${mode} episodes for ${provider}.\n` +
-        `Providers in response: [${availProviders.join(", ")}]\n` +
-        `Audio keys for ${provider}: [${availAudio.join(", ")}]`
-      );
+      
+      providerSelect.value = provider;
+      updateProviderUI();
+      setStatus(successMsg);
+      $("next").disabled = false; 
+      $("play").disabled = false;
+      return;
+      
+    } catch (err) {
+      // FAILURE: Subtract point
+      globalScores[provider].score -= 1;
+      appendStatus(`  ❌ ${err.message} (Score -1 -> ${globalScores[provider].score})`);
+      await saveScores(); // Write to JSON
     }
-
-    // 2) episode 1
-    const ep = list.find(e => Number(e.number ?? e.sourceNumber) === 1) || list[0];
-    const epNum = ep.sourceNumber ?? ep.number ?? 1;
-    const epTitle = ep.title ? ` – ${ep.title}` : "";
-
-    const watchUrl = `${API_BASE}/watch/${provider}/${id}/${mode}/${provider}-${epNum}`;
-    setStatus(`Fetching stream…\n${watchUrl}`);
-    const wRes = await fetch(watchUrl);
-    if (!wRes.ok) throw new Error(`watch HTTP ${wRes.status} at ${watchUrl}`);
-    const stream = await wRes.json();
-
-    const streams = Array.isArray(stream.streams) ? stream.streams : [];
-    if (!streams.length) {
-      throw new Error("No `streams` in /watch response:\n" + JSON.stringify(stream).slice(0, 400));
-    }
-
-    const chosen =
-      streams.find(s => s.type === "hls" || (s.url || "").includes(".m3u8")) ||
-      streams[0];
-    const src = chosen.url;
-    if (!src) throw new Error("Chosen stream has no url:\n" + JSON.stringify(chosen).slice(0, 400));
-
-    const referer = provider === "anizone" ? "https://anizone.to/" : `https://${provider}.to/`;
-
-    // 3) play through the proxy (direct fails CORS for anizone's CDN)
-    const viaProxy = proxyUrl(src, referer);
-    console.log("Playing via proxy:", viaProxy);
-    setStatus(`Playing ep ${epNum}${epTitle}\nServer: ${chosen.server || "?"}\nProxy: ${viaProxy}`);
-
-    await playUrl(viaProxy);
-    setStatus(`▶ Playing ep ${epNum}${epTitle}\nServer: ${chosen.server || "?"}\n(via proxy)`);
-  } catch (err) {
-    console.error(err);
-    setStatus("Error: " + err.message);
-  } finally {
-    $("play").disabled = false;
   }
+
+  updateProviderUI();
+  setStatus(`❌ Failed across all providers.`);
+  $("play").disabled = false;
 }
 
-$("play").addEventListener("click", play);
+$("next").addEventListener("click", () => {
+  const sortedProviders = [...PROVIDER_KEYS].sort((a, b) => globalScores[b].score - globalScores[a].score);
+  let currentIdx = sortedProviders.indexOf(providerSelect.value);
+  let nextIdx = (currentIdx + 1) % sortedProviders.length;
+  providerSelect.value = sortedProviders[nextIdx];
+  autoPlay();
+});
+
+$("play").addEventListener("click", autoPlay);
+
+// Initialization
+loadScores();
 </script>
 </body>
 </html>

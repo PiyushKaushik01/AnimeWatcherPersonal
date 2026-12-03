@@ -1,7 +1,7 @@
 import "dotenv/config";
 import http from "node:http";
 import https from "node:https";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync } from "node:fs"; // Added writeFileSync and existsSync
 import { fileURLToPath, URL as NodeURL } from "node:url";
 import { dirname, join } from "node:path";
 import worker from "./index.js";
@@ -21,6 +21,8 @@ const STATIC = {
   "/logo.svg":    { file: "docs/logo.svg",     mime: "image/svg+xml" },
   "/player.html": { file: "player.html",       mime: "text/html" },
 };
+
+const SCORES_FILE = join(__dir, "scores.json"); // Where we will save the data
 
 async function serveStatic(req, res, entry) {
   try {
@@ -49,11 +51,9 @@ async function nodeToRequest(req) {
   const host     = req.headers["host"] ?? `localhost:${PORT}`;
   const stripped = BASE && req.url.startsWith(BASE) ? req.url.slice(BASE.length) || "/" : req.url;
   const url      = `http://${host}${stripped}`;
-
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const body = chunks.length ? Buffer.concat(chunks) : null;
-
   return new Request(url, {
     method:  req.method,
     headers: req.headers,
@@ -68,8 +68,35 @@ const server = http.createServer(async (req, res) => {
   applyCors(req, res);
   if (handlePreflight(req, res)) return;
 
-  // --- HLS proxy (must run before the worker) ---
-    // --- HLS proxy ---
+  // --- SCORING SYSTEM ROUTES ---
+  if (req.url === "/api/scores") {
+    if (req.method === "GET") {
+      let data = {};
+      if (existsSync(SCORES_FILE)) {
+        data = JSON.parse(readFileSync(SCORES_FILE, "utf8"));
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify(data));
+    }
+    
+    if (req.method === "POST") {
+      let body = "";
+      req.on("data", chunk => body += chunk);
+      req.on("end", () => {
+        try {
+          writeFileSync(SCORES_FILE, body, "utf8");
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end('{"status":"saved"}');
+        } catch (e) {
+          res.writeHead(500);
+          res.end('{"error":"' + e.message + '"}');
+        }
+      });
+      return;
+    }
+  }
+
+  // --- HLS PROXY ---
   if (req.method === "GET" && req.url.startsWith("/proxy")) {
     const qs = new NodeURL(req.url, `http://${req.headers.host}`);
     const target  = qs.searchParams.get("url");
@@ -134,7 +161,6 @@ const server = http.createServer(async (req, res) => {
     });
     return;
   }
-  // --- end HLS proxy ---
 
   const pathname = req.url.split("?")[0];
   const staticEntry = STATIC[pathname];
@@ -146,7 +172,6 @@ const server = http.createServer(async (req, res) => {
   try {
     const request  = await nodeToRequest(req);
     const response = await worker.fetch(request, { API_VERSION });
-
     const buf = Buffer.from(await response.arrayBuffer());
     const out = await compress({
       acceptEncoding: req.headers["accept-encoding"],
@@ -156,13 +181,12 @@ const server = http.createServer(async (req, res) => {
       contentEncoding: response.headers.get("content-encoding"),
       body: buf,
     });
-
     res.statusCode = response.status;
     for (const [k, v] of response.headers) {
       if (out.encoding && k === "content-length") continue;
       res.setHeader(k, v);
     }
-    applyCors(req, res); // re-assert: worker headers must not override CORS policy
+    applyCors(req, res);
     applyCompression(res, out);
     res.end(out.body);
   } catch (err) {
@@ -177,7 +201,6 @@ const server = http.createServer(async (req, res) => {
 try {
   await installGlobalProxy();
 } catch (err) {
-  // Refuse to start rather than silently connect directly and expose the real IP.
   console.error(`Proxy setup failed: ${err.message}`);
   process.exit(1);
 }
