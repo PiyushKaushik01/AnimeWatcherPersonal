@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#000000">
+  <title>Player — Anime</title>
+
+  <!-- Apply the saved theme before first paint (no flash) -->
+  <script>
+    try {
+      document.documentElement.dataset.theme =
+        localStorage.getItem("anime-theme") || "dark";
+    } catch (e) {}
+  </script>
+
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="player.css">
+  <script src="player.js" defer></script>
+</head>
+
+<body>
+  <div class="app-shell" id="appShell">
+
+    <!-- Restore compact sidebar before first paint (no collapse animation on load) -->
+    <script>
+      try {
+        if (localStorage.getItem("anime-sidebar-compact") === "true") {
+          document.getElementById("appShell").classList.add("is-compact");
+        }
+      } catch (e) {}
+    </script>
+
+    <!-- AMBIENT BACKGROUND (+ tint coloured from this anime's artwork) -->
+    <div class="ambient-scene" aria-hidden="true">
+      <div class="ambient-bloom bloom-a"></div>
+      <div class="ambient-bloom bloom-b"></div>
+      <div class="ambient-bloom bloom-c"></div>
+      <div class="ambient-bloom bloom-d"></div>
+      <div class="ambient-grid"></div>
+      <div class="ambient-halo"></div>
+      <div class="ambient-sheen"></div>
+      <div class="ambient-grain"></div>
+    </div>
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar" id="sidebar">
+
+      <a class="brand" href="index.html" aria-label="Anime Home">
+        <span class="brand-mark">A</span>
+        <span class="brand-copy">
+          <span class="brand-name">ANIME</span>
+        </span>
+      </a>
+
+      <div class="sidebar-content">
+
+        <div class="nav-group">
+          <span class="nav-label">LIBRARY</span>
+
+          <a href="index.html" class="nav-link">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>
+            </svg>
+            <span>Home</span>
+          </a>
+
+          <a href="browse.html" class="nav-link">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="10.8" cy="10.8" r="7.2"/>
+              <path d="m16.2 16.2 4.3 4.3"/>
+            </svg>
+            <span>Discover</span>
+          </a>
+
+          <a href="my-list.html" class="nav-link">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 6h13M8 12h13M8 18h13"/>
+              <path d="M3 6h.01M3 12h.01M3 18h.01"/>
+            </svg>
+            <span>My List</span>
+          </a>
+
+          <a href="manga.html" class="nav-link">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 5.5c-2.4-1.8-5.5-2-9-1.5v15c3.5-.5 6.6-.3 9 1.5m0-15c2.4-1.8 5.5-2 9-1.5v15c-3.5-.5-6.6-.3-9 1.5z"/>
+              <path d="M12 5.5v15"/>
+            </svg>
+            <span>Manga</span>
+          </a>
+
+          <a href="history.html" class="nav-link">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/>
+              <path d="M3 3v5h5"/>
+              <path d="M12 7v5l3 2"/>
+            </svg>
+            <span>History</span>
+          </a>
+        </div>
+
+      </div>
+
+      <div class="sidebar-bottom">
+
+        <button class="sidebar-action" id="compactToggle" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m15 18-6-6 6-6"/>
+            <path d="M20 12H9"/>
+          </svg>
+          <span>Compact sidebar</span>
+        </button>
+
+        <button class="sidebar-action appearance-button" id="themeToggle" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+          <span>Appearance</span>
+        </button>
+
+        <div class="anilist-chip" id="anilistChip">
+          <span class="anilist-dot"></span>
+          <span>ANILIST</span>
+          <strong>VLAD</strong>
+        </div>
+
+        <a href="settings.html" class="sidebar-action">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Z"/>
+            <path d="m19.4 13.5 1.1.9-1.4 2.4-1.4-.5a7.8 7.8 0 0 1-1.6.9l-.2 1.5h-2.8l-.3-1.5a7.8 7.8 0 0 1-1.6-.9l-1.4.5-1.4-2.4 1.1-.9a7 7 0 0 1 0-1.8l-1.1-.9 1.4-2.4 1.4.5a7.8 7.8 0 0 1 1.6-.9l.3-1.5h2.8l.2 1.5a7.8 7.8 0 0 1 1.6.9l1.4-.5 1.4 2.4-1.1.9a7 7 0 0 1 0 1.8Z"/>
+          </svg>
+          <span>Settings</span>
+        </a>
+
+      </div>
+    </aside>
+
+
+    <!-- MAIN APPLICATION -->
+    <div class="app-main">
+
+      <!-- HOME-STYLE BACKDROP: blurred ambient copy + sharp artwork that dissolves downward -->
+      <div class="player-bg" id="playerBg" aria-hidden="true">
+        <div class="hero-slide" id="playerSlide">
+          <div class="hero-ambient"><img id="bgAmbient" src="" alt="" decoding="async"></div>
+          <div class="hero-art"><img id="bgArt" src="" alt="" decoding="async"></div>
+        </div>
+      </div>
+
+      <header class="topbar view-topbar" id="playerTopbar">
+        <a href="view.html" class="back-button" id="backButton">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          <span>Back</span>
+        </a>
+        <div class="topbar-actions">
+          <a href="search.html" class="search-shortcut">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="7.2"/><path d="m16.2 16.2 4.3 4.3"/></svg>
+            <span>Search anime</span>
+            <kbd>CTRL K</kbd>
+          </a>
+        </div>
+      </header>
+
+      <main class="player-page" id="playerPage">
+
+        <div class="player-layout" id="playerLayout">
+
+          <!-- STAGE -->
+          <section class="player-stage" id="stage" data-mode="embedded" tabindex="-1">
+
+            <video id="video" playsinline preload="metadata"></video>
+
+            <div class="subtitle-layer" id="subtitleLayer" aria-hidden="true"></div>
+            <div class="stage-flash" id="stageFlash" aria-hidden="true"></div>
+            <div class="stage-pulse" id="stagePulse" aria-hidden="true"></div>
+            <div class="speed-badge" id="speedBadge" hidden>2× speed</div>
+            <div class="stage-buffering" id="stageBuffering" hidden><span></span></div>
+
+            <!-- Fullscreen / theatre title -->
+            <div class="stage-title glass" id="stageTitle">
+              <img id="stagePoster" src="" alt="" hidden>
+              <strong id="stageTitleText">Loading…</strong>
+              <span id="stageTitleEp"></span>
+            </div>
+
+            <!-- Skip intro / outro -->
+            <button type="button" class="skip-button glass" id="skipButton" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 9 7-9 7zM17 5v14"/></svg>
+              <span id="skipLabel">Skip intro</span>
+            </button>
+
+            <!-- Next-episode countdown -->
+            <div class="next-card glass" id="nextCard" hidden>
+              <span class="modal-eyebrow">UP NEXT</span>
+              <strong id="nextCardTitle">Episode 2</strong>
+              <div class="next-bar"><i id="nextBar"></i></div>
+              <div class="next-actions">
+                <button type="button" class="modal-cancel" id="nextCancel">Cancel</button>
+                <button type="button" class="primary-button" id="nextNow"><span>Play now</span></button>
+              </div>
+            </div>
+
+            <!-- Clipper -->
+            <div class="clipper glass" id="clipper" hidden>
+              <div class="panel-head">
+                <strong>Clipper</strong>
+                <button type="button" class="panel-x" id="clipperClose" aria-label="Close clipper"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+              </div>
+              <div class="clip-range">
+                <button type="button" class="chip" id="clipIn">Set in</button>
+                <span class="clip-time" id="clipTimes">— → —</span>
+                <button type="button" class="chip" id="clipOut">Set out</button>
+              </div>
+              <div class="clip-options">
+                <div class="fps"><span>Frames / sec</span><div class="seg" id="clipFps" data-set="clipFps" data-type="num"><button type="button" data-v="6">6</button><button type="button" data-v="12">12</button><button type="button" data-v="24">24</button></div></div>
+                <button type="button" class="primary-button" id="clipSave"><span>Save clip</span></button>
+              </div>
+              <p class="panel-note">Clips export as lossless PNG frames in a .zip. Max 240 frames.</p>
+              <div class="clip-list" id="clipList"></div>
+            </div>
+
+            <!-- Settings popover -->
+            <div class="menu glass" id="settingsMenu" hidden></div>
+
+            <!-- Episode overlay (theatre + fullscreen) -->
+            <aside class="episode-drawer glass" id="episodeDrawer" aria-label="Episodes">
+              <div class="panel-head">
+                <strong>Episodes</strong>
+                <button type="button" class="panel-x" id="drawerClose" aria-label="Close episodes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+              </div>
+              <div class="episode-scroll" id="episodeDrawerList"></div>
+            </aside>
+
+            <!-- Controls -->
+            <div class="controls glass" id="controls">
+
+              <div class="seek" id="seek">
+                <div class="seek-track">
+                  <i class="seek-buffer" id="seekBuffer"></i>
+                  <i class="seek-marker" id="markIntro"></i>
+                  <i class="seek-marker" id="markOutro"></i>
+                  <i class="seek-clip" id="seekClip"></i>
+                  <i class="seek-fill" id="seekFill"></i>
+                  <i class="seek-thumb" id="seekThumb"></i>
+                </div>
+                <span class="seek-tip" id="seekTip">0:00</span>
+              </div>
+
+              <div class="controls-row">
+                <div class="controls-left">
+                  <button type="button" class="ctl " id="btnPrev" aria-label="Previous episode" data-tip="Previous episode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 5l-10 7 10 7z"/></svg></button>
+                  <button type="button" class="ctl ctl-play" id="btnPlay" aria-label="Play / pause (K)" data-tip="Play / pause (K)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="m8 5 12 7-12 7z"/></svg></button>
+                  <button type="button" class="ctl " id="btnNext" aria-label="Next episode" data-tip="Next episode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 5l10 7-10 7z"/></svg></button>
+                  <button type="button" class="ctl ctl-seek" id="btnBack" aria-label="Back" data-tip="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/></svg></button>
+                  <button type="button" class="ctl ctl-seek" id="btnFwd" aria-label="Forward" data-tip="Forward"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg></button>
+                  <div class="volume">
+                    <button type="button" class="ctl " id="btnMute" aria-label="Mute (M)" data-tip="Mute (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg></button>
+                    <input class="rng" type="range" id="volume" min="0" max="1" step="0.01" aria-label="Volume">
+                  </div>
+                  <span class="time" id="timeLabel">0:00 / 0:00</span>
+                </div>
+
+                <div class="controls-right">
+                  <button type="button" class="ctl ctl-text" id="btnQuick" data-tip="Quick 2× (hold click, or toggle)">2×</button>
+                  <button type="button" class="ctl ctl-text" id="btnSpeed" data-tip="Playback speed">1×</button>
+                  <button type="button" class="ctl " id="btnSubs" aria-label="Subtitles (C)" data-tip="Subtitles (C)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 10.5a2 2 0 1 0 0 3M17 10.5a2 2 0 1 0 0 3"/></svg></button>
+                  <button type="button" class="ctl " id="btnShot" aria-label="Screenshot (S)" data-tip="Screenshot (S)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+                  <button type="button" class="ctl " id="btnClip" aria-label="Clipper (X)" data-tip="Clipper (X)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.5"/><circle cx="6" cy="17" r="2.5"/><path d="M8 8.5 20 18M8 15.5 20 6"/></svg></button>
+                  <button type="button" class="ctl " id="btnSettings" aria-label="Settings" data-tip="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Z"/><path d="m19.4 13.5 1.1.9-1.4 2.4-1.4-.5a7.8 7.8 0 0 1-1.6.9l-.2 1.5h-2.8l-.3-1.5a7.8 7.8 0 0 1-1.6-.9l-1.4.5-1.4-2.4 1.1-.9a7 7 0 0 1 0-1.8l-1.1-.9 1.4-2.4 1.4.5a7.8 7.8 0 0 1 1.6-.9l.3-1.5h2.8l.2 1.5a7.8 7.8 0 0 1 1.6.9l1.4-.5 1.4 2.4-1.1.9a7 7 0 0 1 0 1.8Z"/></svg></button>
+                  <button type="button" class="ctl ctl-eps" id="btnEpisodes" aria-label="Episodes (E)" data-tip="Episodes (E)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
+                  <span class="ctl-divider"></span>
+                  <div class="mode-switch" id="modeSwitch" role="group" aria-label="Player mode">
+                    <button type="button" data-mode="embedded" aria-label="Embedded" data-tip="Embedded"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M14 13h4v3h-4z"/></svg></button>
+                    <button type="button" data-mode="theatre" aria-label="Theatre (T)" data-tip="Theatre (T)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="10" rx="2"/></svg></button>
+                    <button type="button" data-mode="fullscreen" aria-label="Fullscreen (F)" data-tip="Fullscreen (F)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+                    <i class="mode-pill" id="modePill"></i>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          </section>
+
+          <!-- EPISODE LIST (embedded) -->
+          <aside class="episode-panel" id="episodePanel" aria-label="Episodes">
+            <div class="panel-head">
+              <strong>Episodes</strong>
+              <span id="episodeCount"></span>
+            </div>
+            <div class="episode-scroll" id="episodeList"></div>
+          </aside>
+
+          <!-- INFO -->
+          <section class="player-info" id="playerInfo">
+
+            <a class="info-poster" id="infoPosterLink" href="view.html" aria-label="Anime details" hidden>
+              <img id="infoPoster" src="" alt="">
+            </a>
+
+            <div class="info-text">
+              <p class="hero-native" id="infoNative"></p>
+              <h1 id="infoTitle">Loading…</h1>
+              <div class="hero-metadata" id="infoMeta"></div>
+
+              <div class="info-actions">
+                <button type="button" class="secondary-button hero-list-btn" id="playerListButton" data-state="add">
+                  <svg class="icon-add" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                  <svg class="icon-edit" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>
+                  <span>Add to list</span>
+                </button>
+              </div>
+
+              <div class="list-strip" id="listStrip" hidden></div>
+            </div>
+
+          </section>
+
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- ADD / EDIT LIST ENTRY MODAL (same as Home) -->
+  <div class="modal-overlay" id="listModalOverlay">
+    <div class="modal" id="listModal" role="dialog" aria-modal="true" aria-labelledby="listModalTitle">
+
+      <button class="modal-close" id="listModalClose" type="button" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 6l12 12M18 6 6 18"/>
+        </svg>
+      </button>
+
+      <div class="modal-media">
+        <img id="listModalCover" src="" alt="" />
+      </div>
+
+      <div class="modal-body">
+
+        <span class="modal-eyebrow" id="listModalEyebrow">ADD TO LIST</span>
+        <h3 id="listModalTitle">Anime title</h3>
+
+        <form id="listModalForm">
+
+          <label class="modal-field">
+            <span>Status</span>
+            <select id="listStatusInput" name="status">
+              <option value="PLANNING">Planning</option>
+              <option value="CURRENT">Watching</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="PAUSED">Paused</option>
+              <option value="DROPPED">Dropped</option>
+              <option value="REPEATING">Rewatching</option>
+            </select>
+          </label>
+
+          <div class="modal-field-row">
+
+            <label class="modal-field">
+              <span>Progress</span>
+              <input type="number" id="listProgressInput" name="progress" min="0" step="1" />
+            </label>
+
+            <label class="modal-field">
+              <span>Score</span>
+              <input type="number" id="listScoreInput" name="score" min="0" max="10" step="1" placeholder="—" />
+            </label>
+
+          </div>
+
+          <p class="modal-note">Preview only — changes are stored locally in this browser and are not synced to AniList yet.</p>
+
+          <div class="modal-actions">
+            <button type="button" class="modal-remove" id="listModalRemove" hidden>Remove from list</button>
+
+            <div class="modal-actions-main">
+              <button type="button" class="modal-cancel" id="listModalCancel">Cancel</button>
+              <button type="submit" class="primary-button">
+                <span>Save</span>
+              </button>
+            </div>
+          </div>
+
+        </form>
+      </div>
+    </div>
+  </div>
+
+
+
+  <div class="toast player-toast" id="toast" role="status" aria-live="polite"></div>
+  <input type="file" id="subFile" accept=".vtt,.srt" hidden>
+</body>
+</html>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="AnimeDesktop_App.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Loaded="Page_Loaded">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="920" Spacing="{StaticResource Space20}">
+            <StackPanel Spacing="{StaticResource Space4}">
+                <TextBlock Text="PREFERENCES" FontSize="{StaticResource CaptionFontSize}" CharacterSpacing="120" Foreground="{ThemeResource AccentStrongBrush}" />
+                <TextBlock Text="Settings" FontSize="{StaticResource SectionTitleFontSize}" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" />
+            </StackPanel>
+
+            <Border Background="{ThemeResource PanelBrush}" BorderBrush="{ThemeResource PanelStrokeBrush}" BorderThickness="1" CornerRadius="{StaticResource RadiusMedium}" Padding="{StaticResource CardInset}">
+                <StackPanel Spacing="{StaticResource Space12}">
+                    <TextBlock Text="AniList account" FontSize="{StaticResource HomeSectionTitleFontSize}" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" />
+                    <TextBlock x:Name="AccountStatus" TextWrapping="WrapWholeWords" FontSize="{StaticResource BodyFontSize}" Foreground="{ThemeResource TextSecondaryBrush}" />
+                    <StackPanel x:Name="ClientSetupPanel" Spacing="{StaticResource Space12}">
+                        <TextBlock Text="Register this exact Redirect URL in your AniList developer app. Enter its Client ID and Client Secret below. Mangazine uses AniList's authorization-code flow; it does not use the token endpoint as the redirect." FontSize="{StaticResource BodyFontSize}" Foreground="{ThemeResource TextSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                        <Grid ColumnSpacing="{StaticResource Space8}">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <TextBox x:Name="RedirectText" IsReadOnly="True" />
+                            <Button Grid.Column="1" Content="Copy URL" Click="CopyRedirect_Click" Style="{StaticResource QuietButtonStyle}" />
+                        </Grid>
+                        <TextBox x:Name="ClientIdBox" Header="AniList Client ID" PlaceholderText="Numeric Client ID" />
+                        <PasswordBox x:Name="ClientSecretBox" Header="AniList Client Secret" PlaceholderText="Client Secret" />
+                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource Space8}">
+                            <Button x:Name="ConnectButton" Content="Link AniList account" Click="Connect_Click" Style="{StaticResource HeroPrimaryButtonStyle}" />
+                            <Button Content="Open developer apps" Click="OpenDeveloperApps_Click" Style="{StaticResource QuietButtonStyle}" />
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel x:Name="ConnectedPanel" Visibility="Collapsed" Orientation="Horizontal" Spacing="{StaticResource Space12}">
+                        <Button Content="Disconnect account" Click="Disconnect_Click" Style="{StaticResource QuietButtonStyle}" />
+                    </StackPanel>
+                    <TextBlock x:Name="ConnectionMessage" TextWrapping="WrapWholeWords" FontSize="{StaticResource BodyFontSize}" Foreground="{ThemeResource TextSecondaryBrush}" />
+                    <TextBlock Text="AniList grants broad account access to approved apps. Mangazine stores the access token encrypted for your Windows user and uses it to sync anime list changes. Tokens expire after one year; link again when AniList asks." FontSize="{StaticResource CaptionFontSize}" Foreground="{ThemeResource TextQuietBrush}" TextWrapping="WrapWholeWords" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

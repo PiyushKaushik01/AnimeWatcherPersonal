@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "AnimeDesktop.App (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "AnimeDesktop.App (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#000000">
+  <title>Anime</title>
+
+  <!-- Apply the saved theme before first paint (no flash) -->
+  <script>
+    try {
+      document.documentElement.dataset.theme =
+        localStorage.getItem("anime-theme") || "dark";
+    } catch (e) {}
+  </script>
+
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="view.css">
+  <script src="view.js" defer></script>
+</head>
+
+<body>
+  <div class="app-shell" id="appShell">
+
+    <!-- Restore compact sidebar before first paint (no collapse animation on load) -->
+    <script>
+      try {
+        if (localStorage.getItem("anime-sidebar-compact") === "true") {
+          document.getElementById("appShell").classList.add("is-compact");
+        }
+      } catch (e) {}
+    </script>
+
+    <!-- AMBIENT BACKGROUND (+ a tint layer coloured from this anime's artwork) -->
+    <div class="ambient-scene" aria-hidden="true">
+      <div class="ambient-bloom bloom-a"></div>
+      <div class="ambient-bloom bloom-b"></div>
+      <div class="ambient-bloom bloom-c"></div>
+      <div class="ambient-bloom bloom-d"></div>
+      <div class="ambient-tint" id="ambientTint"></div>
+      <div class="ambient-grid"></div>
+      <div class="ambient-halo"></div>
+      <div class="ambient-sheen"></div>
+      <div class="ambient-grain"></div>
+    </div>
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar" id="sidebar">
+
+      <a class="brand" href="index.html" aria-label="Anime Home">
+        <span class="brand-mark">A</span>
+        <span class="brand-copy">
+          <span class="brand-name">ANIME</span>
+        </span>
+      </a>
+
+      <div class="sidebar-content">
+
+        <div class="nav-group">
+          <span class="nav-label">LIBRARY</span>
+
+          <a href="index.html" class="nav-link">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>
+            </svg>
+            <span>Home</span>
+          </a>
+
+          <a href="browse.html" class="nav-link">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="10.8" cy="10.8" r="7.2"/>
+              <path d="m16.2 16.2 4.3 4.3"/>
+            </svg>
+            <span>Discover</span>
+          </a>
+
+          <a href="my-list.html" class="nav-link">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 6h13M8 12h13M8 18h13"/>
+              <path d="M3 6h.01M3 12h.01M3 18h.01"/>
+            </svg>
+            <span>My List</span>
+          </a>
+
+          <a href="manga.html" class="nav-link">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 5.5c-2.4-1.8-5.5-2-9-1.5v15c3.5-.5 6.6-.3 9 1.5m0-15c2.4-1.8 5.5-2 9-1.5v15c-3.5-.5-6.6-.3-9 1.5z"/>
+              <path d="M12 5.5v15"/>
+            </svg>
+            <span>Manga</span>
+          </a>
+
+          <a href="history.html" class="nav-link">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/>
+              <path d="M3 3v5h5"/>
+              <path d="M12 7v5l3 2"/>
+            </svg>
+            <span>History</span>
+          </a>
+        </div>
+
+      </div>
+
+      <div class="sidebar-bottom">
+
+        <button class="sidebar-action" id="compactToggle" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m15 18-6-6 6-6"/>
+            <path d="M20 12H9"/>
+          </svg>
+          <span>Compact sidebar</span>
+        </button>
+
+        <button class="sidebar-action appearance-button" id="themeToggle" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+          <span>Appearance</span>
+        </button>
+
+        <div class="anilist-chip" id="anilistChip">
+          <span class="anilist-dot"></span>
+          <span>ANILIST</span>
+          <strong>VLAD</strong>
+        </div>
+
+        <a href="settings.html" class="sidebar-action">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Z"/>
+            <path d="m19.4 13.5 1.1.9-1.4 2.4-1.4-.5a7.8 7.8 0 0 1-1.6.9l-.2 1.5h-2.8l-.3-1.5a7.8 7.8 0 0 1-1.6-.9l-1.4.5-1.4-2.4 1.1-.9a7 7 0 0 1 0-1.8l-1.1-.9 1.4-2.4 1.4.5a7.8 7.8 0 0 1 1.6-.9l.3-1.5h2.8l.2 1.5a7.8 7.8 0 0 1 1.6.9l1.4-.5 1.4 2.4-1.1.9a7 7 0 0 1 0 1.8Z"/>
+          </svg>
+          <span>Settings</span>
+        </a>
+
+      </div>
+    </aside>
+
+
+    <!-- MAIN APPLICATION -->
+    <div class="app-main">
+
+      <!-- TOP BAR -->
+      <header class="topbar view-topbar">
+
+        <a href="browse.html" class="back-button" id="backButton">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m15 18-6-6 6-6"/>
+          </svg>
+          <span>Back</span>
+        </a>
+
+        <div class="topbar-actions">
+          <a href="search.html" class="search-shortcut">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="10.8" cy="10.8" r="7.2"/>
+              <path d="m16.2 16.2 4.3 4.3"/>
+            </svg>
+            <span>Search anime</span>
+            <kbd>CTRL K</kbd>
+          </a>
+        </div>
+
+      </header>
+
+
+      <main class="home-page view-page" id="viewPage">
+
+        <!-- CINEMATIC HERO (filled by view.js) -->
+        <section class="hero view-hero is-loading" id="viewHero">
+
+          <div class="hero-backdrop" id="viewBackdrop"></div>
+          <div class="hero-shading"></div>
+
+          <!-- Loading placeholder -->
+          <div class="view-skeleton" id="viewSkeleton" aria-hidden="true">
+            <div class="skeleton-poster"></div>
+            <div class="skeleton-lines">
+              <span style="width:38%"></span>
+              <span class="is-title" style="width:72%"></span>
+              <span style="width:54%"></span>
+              <span style="width:46%"></span>
+            </div>
+          </div>
+
+          <div class="view-hero-inner" id="viewHeroInner" hidden>
+
+            <div class="view-poster" id="viewPoster">
+              <img id="viewPosterImage" src="" alt="">
+              <span class="poster-glare" aria-hidden="true"></span>
+            </div>
+
+            <div class="view-info" id="viewInfo">
+
+              <p class="hero-native" id="viewNative"></p>
+
+              <h1 id="viewTitle"></h1>
+
+              <p class="view-alt" id="viewAlt"></p>
+
+              <div class="hero-metadata" id="viewMetadata"></div>
+
+              <div class="view-genres" id="viewGenres"></div>
+
+              <div class="hero-actions view-actions">
+
+                <a href="#" class="primary-button watch-button" id="watchButton">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m8 5 12 7-12 7z"/>
+                  </svg>
+                  <span id="watchLabel">Watch now</span>
+                </a>
+
+                <button type="button" class="secondary-button hero-list-btn" id="viewListButton" data-state="add">
+                  <svg class="icon-add" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14"/>
+                  </svg>
+                  <svg class="icon-edit" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 20h4L19 9l-4-4L4 16z"/>
+                    <path d="m13.5 6.5 4 4"/>
+                  </svg>
+                  <span>Add to list</span>
+                </button>
+
+              </div>
+
+              <!-- Your AniList entry, shown once the anime is on your list -->
+              <div class="list-strip" id="listStrip" hidden></div>
+
+            </div>
+
+          </div>
+
+        </section>
+
+
+        <!-- Message for a missing / unknown anime id, or a failed load -->
+        <section class="view-message" id="viewMessage" hidden>
+          <div class="view-message-card">
+            <div class="empty-state-icon">✦</div>
+            <h2 id="viewMessageTitle">Nothing to show</h2>
+            <p id="viewMessageText"></p>
+            <div class="view-message-actions">
+              <button type="button" class="primary-button" id="viewRetry" hidden>
+                <span>Try again</span>
+              </button>
+              <a href="browse.html" class="secondary-button">
+                <span>Browse anime</span>
+              </a>
+            </div>
+          </div>
+        </section>
+
+
+        <!-- CONTENT SECTIONS -->
+        <div class="home-sections view-sections" id="viewSections" hidden>
+
+          <!-- SYNOPSIS -->
+          <section class="content-section synopsis-section" id="synopsisSection">
+
+            <div class="section-heading">
+              <h2>Synopsis</h2>
+            </div>
+
+            <div class="synopsis-wrap" id="synopsisWrap">
+              <div class="synopsis-text" id="synopsisText"></div>
+            </div>
+
+            <button type="button" class="synopsis-toggle" id="synopsisToggle" aria-expanded="false" hidden>
+              <span>Read more</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m6 9 6 6 6-6"/>
+              </svg>
+            </button>
+
+            <dl class="facts" id="viewFacts"></dl>
+
+          </section>
+
+
+          <!-- CHARACTERS -->
+          <section class="content-section" id="charactersSection" hidden>
+
+            <div class="section-heading">
+              <h2>Characters</h2>
+
+              <div class="carousel-controls">
+                <button class="carousel-arrow" data-scroll="charactersRow" data-direction="-1" aria-label="Scroll left">
+                  <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+                </button>
+                <button class="carousel-arrow" data-scroll="charactersRow" data-direction="1" aria-label="Scroll right">
+                  <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="anime-row" id="charactersRow"></div>
+
+          </section>
+
+
+          <!-- RELATED -->
+          <section class="content-section" id="relatedSection" hidden>
+
+            <div class="section-heading">
+              <h2>Related anime</h2>
+
+              <div class="carousel-controls">
+                <button class="carousel-arrow" data-scroll="relatedRow" data-direction="-1" aria-label="Scroll left">
+                  <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+                </button>
+                <button class="carousel-arrow" data-scroll="relatedRow" data-direction="1" aria-label="Scroll right">
+                  <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="anime-row" id="relatedRow"></div>
+
+          </section>
+
+
+          <!-- RECOMMENDATIONS -->
+          <section class="content-section" id="recommendedSection" hidden>
+
+            <div class="section-heading">
+              <h2>If you liked this</h2>
+
+              <div class="carousel-controls">
+                <button class="carousel-arrow" data-scroll="recommendedRow" data-direction="-1" aria-label="Scroll left">
+                  <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+                </button>
+                <button class="carousel-arrow" data-scroll="recommendedRow" data-direction="1" aria-label="Scroll right">
+                  <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="anime-row" id="recommendedRow"></div>
+
+          </section>
+
+        </div>
+
+      </main>
+    </div>
+
+  </div>
+
+
+  <!-- ADD / EDIT LIST ENTRY MODAL (same as Home) -->
+  <div class="modal-overlay" id="listModalOverlay">
+    <div class="modal" id="listModal" role="dialog" aria-modal="true" aria-labelledby="listModalTitle">
+
+      <button class="modal-close" id="listModalClose" type="button" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 6l12 12M18 6 6 18"/>
+        </svg>
+      </button>
+
+      <div class="modal-media">
+        <img id="listModalCover" src="" alt="" />
+      </div>
+
+      <div class="modal-body">
+
+        <span class="modal-eyebrow" id="listModalEyebrow">ADD TO LIST</span>
+        <h3 id="listModalTitle">Anime title</h3>
+
+        <form id="listModalForm">
+
+          <label class="modal-field">
+            <span>Status</span>
+            <select id="listStatusInput" name="status">
+              <option value="PLANNING">Planning</option>
+              <option value="CURRENT">Watching</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="PAUSED">Paused</option>
+              <option value="DROPPED">Dropped</option>
+              <option value="REPEATING">Rewatching</option>
+            </select>
+          </label>
+
+          <div class="modal-field-row">
+
+            <label class="modal-field">
+              <span>Progress</span>
+              <input type="number" id="listProgressInput" name="progress" min="0" step="1" />
+            </label>
+
+            <label class="modal-field">
+              <span>Score</span>
+              <input type="number" id="listScoreInput" name="score" min="0" max="10" step="1" placeholder="—" />
+            </label>
+
+          </div>
+
+          <p class="modal-note">Preview only — changes are stored locally in this browser and are not synced to AniList yet.</p>
+
+          <div class="modal-actions">
+            <button type="button" class="modal-remove" id="listModalRemove" hidden>Remove from list</button>
+
+            <div class="modal-actions-main">
+              <button type="button" class="modal-cancel" id="listModalCancel">Cancel</button>
+              <button type="submit" class="primary-button">
+                <span>Save</span>
+              </button>
+            </div>
+          </div>
+
+        </form>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- CHARACTER MODAL -->
+  <div class="modal-overlay" id="characterModalOverlay">
+    <div class="modal character-modal" role="dialog" aria-modal="true" aria-labelledby="characterName">
+
+      <button class="modal-close" id="characterModalClose" type="button" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 6l12 12M18 6 6 18"/>
+        </svg>
+      </button>
+
+      <div class="character-layout">
+
+        <div class="character-art">
+          <img id="characterImage" src="" alt="">
+        </div>
+
+        <div class="character-body">
+
+          <span class="modal-eyebrow" id="characterRole">MAIN</span>
+          <h3 id="characterName">Character</h3>
+          <p class="character-native" id="characterNative"></p>
+
+          <div class="character-facts" id="characterFacts"></div>
+
+          <div class="character-bio" id="characterBio"></div>
+
+          <div class="character-va" id="characterVA" hidden></div>
+
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>

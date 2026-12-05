@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="AnimeDesktop_App.Views.SearchPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:viewModels="using:AnimeDesktop_App.ViewModels"
+    Loaded="Page_Loaded">
+    <Page.Resources>
+        <DataTemplate x:Key="SearchCardTemplate" x:DataType="viewModels:AnimeCardViewModel">
+            <StackPanel Width="{StaticResource SearchCardWidth}" Spacing="{StaticResource Space8}">
+                <Grid Height="{StaticResource SearchPosterHeight}" Background="Transparent" CornerRadius="{StaticResource RadiusSmall}"
+                      PointerEntered="Card_PointerEntered" PointerExited="Card_PointerExited">
+                    <Border Background="{ThemeResource PosterGradientThree}" BorderBrush="{ThemeResource PanelStrokeBrush}"
+                            BorderThickness="{StaticResource PosterFrameThickness}" CornerRadius="{StaticResource RadiusSmall}">
+                        <Image Source="{x:Bind CoverImage}" Stretch="UniformToFill" />
+                    </Border>
+                    <Border VerticalAlignment="Bottom" Height="{StaticResource PosterCaptionHeight}" Background="{ThemeResource CardCaptionShadeBrush}" CornerRadius="{StaticResource RadiusSmall}" />
+                    <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="{StaticResource PosterScoreInset}"
+                            Padding="{StaticResource PosterScorePadding}" Background="{ThemeResource PosterScoreBrush}" CornerRadius="{StaticResource RadiusPill}">
+                        <TextBlock Text="{x:Bind ScoreLabel}" FontSize="{StaticResource CaptionFontSize}" FontWeight="SemiBold" Foreground="{ThemeResource FeaturedTextBrush}" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Bottom" Margin="{StaticResource CardCaptionInset}" Spacing="{StaticResource Space4}">
+                        <TextBlock Text="{x:Bind Title}" FontSize="{StaticResource CardOverlayTitleFontSize}"
+                                   FontWeight="SemiBold" Foreground="{ThemeResource FeaturedTextBrush}"
+                                   TextWrapping="WrapWholeWords" MaxLines="2" />
+                        <TextBlock Text="{x:Bind Metadata}" FontSize="{StaticResource CaptionFontSize}" CharacterSpacing="25" Foreground="{ThemeResource FeaturedSecondaryBrush}" />
+                    </StackPanel>
+                    <Button HorizontalAlignment="Right" VerticalAlignment="Top" Margin="{StaticResource PosterScoreInset}"
+                            Width="{StaticResource PosterActionButtonSize}" Height="{StaticResource PosterActionButtonSize}"
+                            Tag="ListStatusAction" Content="{x:Bind ListActionGlyph, Mode=OneWay}" FontFamily="Segoe Fluent Icons" FontSize="{StaticResource IconSize}"
+                            Style="{StaticResource PosterActionButtonStyle}" Opacity="0" IsHitTestVisible="False"
+                            AutomationProperties.Name="Edit anime list status" Click="EditStatusButton_Click" />
+                </Grid>
+            </StackPanel>
+        </DataTemplate>
+    </Page.Resources>
+
+    <Grid Background="Transparent">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <StackPanel Spacing="{StaticResource Space4}">
+            <TextBlock Text="DISCOVER" FontSize="{StaticResource CaptionFontSize}" CharacterSpacing="120" Foreground="{ThemeResource AccentStrongBrush}" />
+            <TextBlock Text="Search anime" FontSize="{StaticResource SectionTitleFontSize}" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" />
+        </StackPanel>
+
+        <Grid Grid.Row="1" Margin="0,24,0,0" ColumnSpacing="{StaticResource Space12}">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <AutoSuggestBox x:Name="SearchBox" PlaceholderText="Search anime titles" QueryIcon="Find" TextChanged="SearchBox_TextChanged"
+                            QuerySubmitted="SearchBox_QuerySubmitted" Height="52" />
+            <Button Grid.Column="1" Content="Clear filters" Click="ClearFilters_Click" Style="{StaticResource QuietButtonStyle}" />
+        </Grid>
+
+        <Grid Grid.Row="2" Margin="0,12,0,26" ColumnSpacing="{StaticResource Space8}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <ComboBox x:Name="SeasonFilter" HorizontalAlignment="Stretch" Header="Season" PlaceholderText="Any season" SelectionChanged="Filter_SelectionChanged">
+                <ComboBoxItem Content="Any season" Tag="" /><ComboBoxItem Content="Winter" Tag="WINTER" />
+                <ComboBoxItem Content="Spring" Tag="SPRING" /><ComboBoxItem Content="Summer" Tag="SUMMER" /><ComboBoxItem Content="Fall" Tag="FALL" />
+            </ComboBox>
+            <ComboBox x:Name="YearFilter" Grid.Column="1" HorizontalAlignment="Stretch" Header="Year" PlaceholderText="Any year" SelectionChanged="Filter_SelectionChanged">
+                <ComboBoxItem Content="Any year" Tag="0" /><ComboBoxItem Content="2026" Tag="2026" /><ComboBoxItem Content="2025" Tag="2025" />
+                <ComboBoxItem Content="2024" Tag="2024" /><ComboBoxItem Content="2023" Tag="2023" /><ComboBoxItem Content="2022" Tag="2022" />
+            </ComboBox>
+            <ComboBox x:Name="StatusFilter" Grid.Column="2" HorizontalAlignment="Stretch" Header="Airing status" PlaceholderText="Any status" SelectionChanged="Filter_SelectionChanged">
+                <ComboBoxItem Content="Any status" Tag="" /><ComboBoxItem Content="Airing" Tag="RELEASING" />
+                <ComboBoxItem Content="Finished" Tag="FINISHED" /><ComboBoxItem Content="Not yet aired" Tag="NOT_YET_RELEASED" />
+            </ComboBox>
+            <ComboBox x:Name="FormatFilter" Grid.Column="3" HorizontalAlignment="Stretch" Header="Format" PlaceholderText="Any format" SelectionChanged="Filter_SelectionChanged">
+                <ComboBoxItem Content="Any format" Tag="" /><ComboBoxItem Content="TV" Tag="TV" /><ComboBoxItem Content="Movie" Tag="MOVIE" />
+                <ComboBoxItem Content="OVA" Tag="OVA" /><ComboBoxItem Content="ONA" Tag="ONA" /><ComboBoxItem Content="Special" Tag="SPECIAL" />
+            </ComboBox>
+            <ComboBox x:Name="SortFilter" Grid.Column="4" HorizontalAlignment="Stretch" Header="Sort" SelectionChanged="Filter_SelectionChanged">
+                <ComboBoxItem Content="Popularity" Tag="POPULARITY_DESC" /><ComboBoxItem Content="Trending" Tag="TRENDING_DESC" />
+                <ComboBoxItem Content="Highest rated" Tag="SCORE_DESC" /><ComboBoxItem Content="Newest" Tag="START_DATE_DESC" />
+            </ComboBox>
+        </Grid>
+
+        <Grid Grid.Row="3">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <GridView x:Name="ResultsGrid" ItemsSource="{x:Bind ViewModel.Results, Mode=OneWay}" ItemTemplate="{StaticResource SearchCardTemplate}"
+                          SelectionMode="None" IsItemClickEnabled="False" ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                    <GridView.ItemsPanel><ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal" ItemWidth="{StaticResource SearchGridCellWidth}" ItemHeight="{StaticResource SearchGridCellHeight}" /></ItemsPanelTemplate></GridView.ItemsPanel>
+                    <GridView.ItemContainerStyle><Style TargetType="GridViewItem"><Setter Property="Padding" Value="{StaticResource Space8}" /><Setter Property="Margin" Value="0" /><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /></Style></GridView.ItemContainerStyle>
+                </GridView>
+            </ScrollViewer>
+            <ProgressRing IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Top" />
+            <TextBlock Text="{x:Bind ViewModel.Message, Mode=OneWay}" Visibility="{x:Bind ViewModel.MessageVisibility, Mode=OneWay}"
+                       HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,48,0,0" FontSize="{StaticResource BodyFontSize}" Foreground="{ThemeResource TextSecondaryBrush}" />
+        </Grid>
+    </Grid>
+</Page>

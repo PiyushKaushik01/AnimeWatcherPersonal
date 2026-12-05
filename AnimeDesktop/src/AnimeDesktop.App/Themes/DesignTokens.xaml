@@ -1,0 +1,370 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+            <SolidColorBrush x:Key="CanvasBrush" Color="#FF000000" />
+            <SolidColorBrush x:Key="ContentCanvasBrush" Color="#FF000000" />
+            <SolidColorBrush x:Key="SidebarTintBrush" Color="#B8000000" />
+            <SolidColorBrush x:Key="PanelBrush" Color="#D90A0A0A" />
+            <SolidColorBrush x:Key="PanelRaisedBrush" Color="#F0141414" />
+            <SolidColorBrush x:Key="PanelStrokeBrush" Color="#303030" />
+            <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FFF5F5F5" />
+            <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FFBDBDBD" />
+            <SolidColorBrush x:Key="TextQuietBrush" Color="#FF777777" />
+            <SolidColorBrush x:Key="AccentBrush" Color="#FF7896C3" />
+            <SolidColorBrush x:Key="AccentStrongBrush" Color="#FFA5B9DA" />
+            <SolidColorBrush x:Key="AccentInkBrush" Color="#FF080808" />
+            <SolidColorBrush x:Key="NavHoverBrush" Color="#0FFFFFFF" />
+            <SolidColorBrush x:Key="NavSelectedBrush" Color="#128AA9DB" />
+            <SolidColorBrush x:Key="SeparatorBrush" Color="#303030" />
+            <SolidColorBrush x:Key="PillBrush" Color="#0DFFFFFF" />
+            <SolidColorBrush x:Key="AmbientGlowBrush" Color="#1A6F8EBE" />
+            <SolidColorBrush x:Key="PosterScoreBrush" Color="#B0000000" />
+            <LinearGradientBrush x:Key="CardCaptionShadeBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#00000000" Offset="0" />
+                <GradientStop Color="#EB000000" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="FeaturedCopyShadeBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+                <GradientStop Color="#D5000000" Offset="0" />
+                <GradientStop Color="#92000000" Offset="0.34" />
+                <GradientStop Color="#28000000" Offset="0.62" />
+                <GradientStop Color="#00000000" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="FeaturedBottomFadeBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#00000000" Offset="0.34" />
+                <GradientStop Color="#A6000000" Offset="0.82" />
+                <GradientStop Color="#D9000000" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="FeaturedTopFadeBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#70000000" Offset="0" />
+                <GradientStop Color="#36000000" Offset="0.10" />
+                <GradientStop Color="#00000000" Offset="0.30" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="FeaturedEdgeFadeBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+                <GradientStop Color="#00000000" Offset="0" />
+                <GradientStop Color="#00000000" Offset="0.78" />
+                <GradientStop Color="#46000000" Offset="0.92" />
+                <GradientStop Color="#70000000" Offset="1" />
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="FeaturedMoonBrush" Color="#FFB7CFDC" />
+            <SolidColorBrush x:Key="FeaturedMoonMarkBrush" Color="#4F6272" />
+            <SolidColorBrush x:Key="FeaturedOrbitBrush" Color="#99A9C9DA" />
+            <SolidColorBrush x:Key="FeaturedLandBrush" Color="#FF14212A" />
+            <SolidColorBrush x:Key="FeaturedRidgeBrush" Color="#FF2B4352" />
+            <SolidColorBrush x:Key="FeaturedStarBrush" Color="#FFE1EBF0" />
+            <SolidColorBrush x:Key="FeaturedTextBrush" Color="#FFF4F7FA" />
+            <SolidColorBrush x:Key="FeaturedSecondaryBrush" Color="#D9E0E0E0" />
+            <SolidColorBrush x:Key="HeroButtonPrimaryBrush" Color="#FFA5B9DA" />
+            <SolidColorBrush x:Key="HeroButtonPrimaryTextBrush" Color="#FF080808" />
+            <SolidColorBrush x:Key="HeroButtonSecondaryBrush" Color="#26FFFFFF" />
+            <SolidColorBrush x:Key="HeroButtonSecondaryStrokeBrush" Color="#44FFFFFF" />
+            <LinearGradientBrush x:Key="PosterGradientOne" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#FF343434" Offset="0" />
+                <GradientStop Color="#FF171717" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="PosterGradientTwo" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#FF404040" Offset="0" />
+                <GradientStop Color="#FF1A1A1A" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="PosterGradientThree" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#FF383838" Offset="0" />
+                <GradientStop Color="#FF181818" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="PosterGradientFour" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#FF424242" Offset="0" />
+                <GradientStop Color="#FF1C1C1C" Offset="1" />
+            </LinearGradientBrush>
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="Light">
+            <SolidColorBrush x:Key="CanvasBrush" Color="#FFEFF4F9" />
+            <SolidColorBrush x:Key="ContentCanvasBrush" Color="#FFEFF4F9" />
+            <SolidColorBrush x:Key="SidebarTintBrush" Color="#C9EFF4F9" />
+            <SolidColorBrush x:Key="PanelBrush" Color="#EAF7FAFD" />
+            <SolidColorBrush x:Key="PanelRaisedBrush" Color="#FFF9FCFF" />
+            <SolidColorBrush x:Key="PanelStrokeBrush" Color="#245E7891" />
+            <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FF111B25" />
+            <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FF566879" />
+            <SolidColorBrush x:Key="TextQuietBrush" Color="#FF8191A0" />
+            <SolidColorBrush x:Key="AccentBrush" Color="#FF6685B5" />
+            <SolidColorBrush x:Key="AccentStrongBrush" Color="#FF4D6E9D" />
+            <SolidColorBrush x:Key="AccentInkBrush" Color="#FFF7F9FC" />
+            <SolidColorBrush x:Key="NavHoverBrush" Color="#0E4D6E9D" />
+            <SolidColorBrush x:Key="NavSelectedBrush" Color="#124A6EAA" />
+            <SolidColorBrush x:Key="SeparatorBrush" Color="#1F405B72" />
+            <SolidColorBrush x:Key="PillBrush" Color="#1A5B7894" />
+            <SolidColorBrush x:Key="AmbientGlowBrush" Color="#1A7898C7" />
+            <SolidColorBrush x:Key="PosterScoreBrush" Color="#B0101821" />
+            <LinearGradientBrush x:Key="CardCaptionShadeBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#00101821" Offset="0" />
+                <GradientStop Color="#F5101821" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="FeaturedCopyShadeBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+                <GradientStop Color="#E8101821" Offset="0" />
+                <GradientStop Color="#B8101821" Offset="0.34" />
+                <GradientStop Color="#42101821" Offset="0.62" />
+                <GradientStop Color="#08101821" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="FeaturedBottomFadeBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#00101821" Offset="0.34" />
+                <GradientStop Color="#A6101821" Offset="0.82" />
+                <GradientStop Color="#FFEFF4F9" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="FeaturedTopFadeBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#FFEFF4F9" Offset="0" />
+                <GradientStop Color="#D9EFF4F9" Offset="0.10" />
+                <GradientStop Color="#00EFF4F9" Offset="0.34" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="FeaturedEdgeFadeBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+                <GradientStop Color="#00EFF4F9" Offset="0" />
+                <GradientStop Color="#00EFF4F9" Offset="0.78" />
+                <GradientStop Color="#A6EFF4F9" Offset="0.92" />
+                <GradientStop Color="#FFEFF4F9" Offset="1" />
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="FeaturedMoonBrush" Color="#FFD0DEE5" />
+            <SolidColorBrush x:Key="FeaturedMoonMarkBrush" Color="#657A87" />
+            <SolidColorBrush x:Key="FeaturedOrbitBrush" Color="#779AB9C9" />
+            <SolidColorBrush x:Key="FeaturedLandBrush" Color="#FF1C303C" />
+            <SolidColorBrush x:Key="FeaturedRidgeBrush" Color="#FF2B4352" />
+            <SolidColorBrush x:Key="FeaturedStarBrush" Color="#FFE7F0F5" />
+            <SolidColorBrush x:Key="FeaturedTextBrush" Color="#FFF7FAFC" />
+            <SolidColorBrush x:Key="FeaturedSecondaryBrush" Color="#E0E9EFF4" />
+            <SolidColorBrush x:Key="HeroButtonPrimaryBrush" Color="#FFF2F6FC" />
+            <SolidColorBrush x:Key="HeroButtonPrimaryTextBrush" Color="#FF1B354A" />
+            <SolidColorBrush x:Key="HeroButtonSecondaryBrush" Color="#28FFFFFF" />
+            <SolidColorBrush x:Key="HeroButtonSecondaryStrokeBrush" Color="#55FFFFFF" />
+            <LinearGradientBrush x:Key="PosterGradientOne" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#FF65869A" Offset="0" />
+                <GradientStop Color="#FF314B5B" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="PosterGradientTwo" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#FF7A909C" Offset="0" />
+                <GradientStop Color="#FF3D5868" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="PosterGradientThree" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#FF7A7E9A" Offset="0" />
+                <GradientStop Color="#FF3D485B" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="PosterGradientFour" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#FF8498A2" Offset="0" />
+                <GradientStop Color="#FF435B68" Offset="1" />
+            </LinearGradientBrush>
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="HighContrast">
+            <SolidColorBrush x:Key="CanvasBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="ContentCanvasBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="SidebarTintBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="PanelBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="PanelRaisedBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="PanelStrokeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="TextPrimaryBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="TextSecondaryBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="TextQuietBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="AccentBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="AccentStrongBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="AccentInkBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+            <SolidColorBrush x:Key="NavHoverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="NavSelectedBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="SeparatorBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="PillBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="AmbientGlowBrush" Color="Transparent" />
+            <SolidColorBrush x:Key="PosterScoreBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="CardCaptionShadeBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <LinearGradientBrush x:Key="FeaturedCopyShadeBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+                <GradientStop Color="{ThemeResource SystemColorWindowColor}" Offset="0" />
+                <GradientStop Color="{ThemeResource SystemColorWindowColor}" Offset="1" />
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="FeaturedBottomFadeBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="FeaturedTopFadeBrush" Color="Transparent" />
+            <SolidColorBrush x:Key="FeaturedEdgeFadeBrush" Color="Transparent" />
+            <SolidColorBrush x:Key="FeaturedMoonBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="FeaturedMoonMarkBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="FeaturedOrbitBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="FeaturedLandBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="FeaturedRidgeBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="FeaturedStarBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="FeaturedTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="FeaturedSecondaryBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="HeroButtonPrimaryBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="HeroButtonPrimaryTextBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+            <SolidColorBrush x:Key="HeroButtonSecondaryBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="HeroButtonSecondaryStrokeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="PosterGradientOne" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="PosterGradientTwo" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="PosterGradientThree" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="PosterGradientFour" Color="{ThemeResource SystemColorWindowColor}" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
+    <x:Double x:Key="Space2">2</x:Double>
+    <x:Double x:Key="Space4">4</x:Double>
+    <x:Double x:Key="Space8">8</x:Double>
+    <x:Double x:Key="Space12">12</x:Double>
+    <x:Double x:Key="Space16">16</x:Double>
+    <x:Double x:Key="Space20">20</x:Double>
+    <x:Double x:Key="Space24">24</x:Double>
+    <x:Double x:Key="Space32">32</x:Double>
+    <x:Double x:Key="Space40">40</x:Double>
+    <x:Double x:Key="Space48">48</x:Double>
+    <x:Double x:Key="SidebarExpandedWidth">276</x:Double>
+    <x:Double x:Key="SidebarCompactWidth">76</x:Double>
+    <x:Double x:Key="WindowMinWidth">1100</x:Double>
+    <x:Double x:Key="WindowMinHeight">680</x:Double>
+    <x:Double x:Key="IconSize">20</x:Double>
+    <x:Double x:Key="NavigationRowHeight">46</x:Double>
+    <x:Double x:Key="BrandMarkSize">38</x:Double>
+    <x:Double x:Key="BodyFontSize">15</x:Double>
+    <x:Double x:Key="CaptionFontSize">12</x:Double>
+    <x:Double x:Key="SectionTitleFontSize">54</x:Double>
+    <x:Double x:Key="HomeHeroHeight">400</x:Double>
+    <x:Double x:Key="HomeHeroMinHeight">440</x:Double>
+    <x:Double x:Key="HomeHeroMaxHeight">760</x:Double>
+    <x:Double x:Key="HomeHeroViewportRatio">0.76</x:Double>
+    <x:Double x:Key="HeroBackdropOpacity">0.62</x:Double>
+    <x:Double x:Key="HomeHeroCopyWidth">740</x:Double>
+    <x:Double x:Key="HeroFeaturedPosterWidth">252</x:Double>
+    <x:Double x:Key="HeroFeaturedPosterHeight">344</x:Double>
+    <x:Double x:Key="HeroDotRailHeight">32</x:Double>
+    <x:Double x:Key="HeroDotSpacing">10</x:Double>
+    <x:Double x:Key="HeroDotSize">8</x:Double>
+    <x:Double x:Key="HeroDotActiveWidth">24</x:Double>
+    <x:Double x:Key="HeroDotInactiveWidth">8</x:Double>
+    <x:Double x:Key="HeroAutoAdvanceSeconds">6</x:Double>
+    <x:Double x:Key="HeroCarouselButtonSize">40</x:Double>
+    <x:Double x:Key="PosterHoverScale">1.035</x:Double>
+    <x:Double x:Key="PosterHoverDurationSeconds">0.18</x:Double>
+    <x:Double x:Key="HomeHeroTitleFontSize">46</x:Double>
+    <x:Double x:Key="HomeSectionTitleFontSize">21</x:Double>
+    <x:Double x:Key="HomeCardWidth">188</x:Double>
+    <x:Double x:Key="HomeContinueCardWidth">300</x:Double>
+    <x:Double x:Key="HomeCardArtworkHeight">168</x:Double>
+    <x:Double x:Key="HomePosterArtworkHeight">276</x:Double>
+    <x:Double x:Key="CardOverlayTitleFontSize">15</x:Double>
+    <x:Double x:Key="PosterCaptionHeight">100</x:Double>
+    <x:Double x:Key="SearchCardWidth">206</x:Double>
+    <x:Double x:Key="SearchPosterHeight">286</x:Double>
+    <x:Double x:Key="SearchGridCellWidth">224</x:Double>
+    <x:Double x:Key="SearchGridCellHeight">346</x:Double>
+    <x:Double x:Key="PosterActionButtonSize">38</x:Double>
+    <Thickness x:Key="PosterActionInset">8</Thickness>
+    <Thickness x:Key="PosterFrameThickness">1</Thickness>
+    <Thickness x:Key="FeaturedPosterOutlineThickness">2</Thickness>
+    <x:Double x:Key="HomeShelfSpacing">40</x:Double>
+    <x:Double x:Key="HomeShelfHeadingSpacing">16</x:Double>
+    <x:Double x:Key="HomeShelfCardSpacing">18</x:Double>
+    <Thickness x:Key="HomeHeroInset">28,22,28,24</Thickness>
+    <Thickness x:Key="HomeHeroActionsInset">0,4,0,0</Thickness>
+    <Thickness x:Key="CardCaptionInset">12,8,12,12</Thickness>
+    <Thickness x:Key="PosterScoreInset">10</Thickness>
+    <Thickness x:Key="PosterScorePadding">10,6,10,6</Thickness>
+    <x:Double x:Key="HeroMarkFontSize">350</x:Double>
+    <x:Double x:Key="StatusDotSize">7</x:Double>
+    <x:Double x:Key="GlassTintOpacity">0.84</x:Double>
+    <x:Double x:Key="ScrollBarOpacity">0.38</x:Double>
+    <Thickness x:Key="ContentInset">48,36,48,40</Thickness>
+    <Thickness x:Key="SidebarOuterInset">0</Thickness>
+    <Thickness x:Key="SidebarContentInset">16,22,16,18</Thickness>
+    <Thickness x:Key="BrandInset">4,2,4,26</Thickness>
+    <Thickness x:Key="CardInset">24</Thickness>
+    <Thickness x:Key="PillInset">11,6,11,6</Thickness>
+    <Thickness x:Key="NavigationInset">12,8,12,8</Thickness>
+    <CornerRadius x:Key="RadiusSmall">10</CornerRadius>
+    <CornerRadius x:Key="RadiusMedium">16</CornerRadius>
+    <CornerRadius x:Key="RadiusLarge">24</CornerRadius>
+    <CornerRadius x:Key="RadiusPill">999</CornerRadius>
+    <Duration x:Key="MotionQuick">0:0:0.12</Duration>
+    <Duration x:Key="MotionStandard">0:0:0.20</Duration>
+
+    <Style x:Key="NavigationButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Height" Value="{StaticResource NavigationRowHeight}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid x:Name="Root" Background="Transparent" CornerRadius="{StaticResource RadiusSmall}">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="HoverSurface.Opacity" Value="1" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="HoverSurface.Opacity" Value="1" />
+                                        <Setter Target="Root.Opacity" Value="0.84" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled" />
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+
+                        <Border x:Name="HoverSurface" Background="{ThemeResource NavHoverBrush}" CornerRadius="{StaticResource RadiusSmall}" Opacity="0" />
+                        <ContentPresenter x:Name="ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="QuietButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{ThemeResource TextSecondaryBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="{StaticResource Space8}" />
+        <Setter Property="MinWidth" Value="40" />
+        <Setter Property="MinHeight" Value="40" />
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusSmall}" />
+    </Style>
+
+    <Style x:Key="PosterActionButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="{ThemeResource PanelRaisedBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource TextPrimaryBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource PanelStrokeBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="HeroDotButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{ThemeResource TextPrimaryBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}" />
+    </Style>
+
+    <Style x:Key="HeroPrimaryButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="{ThemeResource HeroButtonPrimaryBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource HeroButtonPrimaryTextBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="18,9" />
+        <Setter Property="MinHeight" Value="40" />
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusSmall}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style x:Key="HeroSecondaryButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="{ThemeResource HeroButtonSecondaryBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource FeaturedTextBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource HeroButtonSecondaryStrokeBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="16,8" />
+        <Setter Property="MinHeight" Value="40" />
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusSmall}" />
+    </Style>
+</ResourceDictionary>

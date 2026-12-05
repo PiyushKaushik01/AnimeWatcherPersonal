@@ -1,0 +1,148 @@
+/* =========================================================
+   ANIME — HISTORY (history.html)
+========================================================= */
+
+[hidden] { display: none !important; }
+
+.history-page {
+  max-width: 1720px;
+  margin: 0 auto;
+  padding: 56px 53px 72px;
+  min-height: 100vh;
+}
+
+.history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.history-header h1 {
+  margin: 0;
+  font-size: clamp(30px, 3.4vw, 44px);
+  letter-spacing: -.02em;
+}
+
+.history-sub {
+  margin: 8px 0 0;
+  min-height: 18px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.history-clear {
+  height: 36px;
+  padding: 0 14px;
+  color: var(--text-secondary);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: var(--transition);
+}
+.history-clear:hover { color: var(--text); background: var(--surface-3); transform: translateY(-1px); }
+.history-clear.is-armed { color: #E8899A; border-color: rgba(232,137,154,.5); }
+
+.history-day {
+  margin: 34px 0 14px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 1.3px;
+  text-transform: uppercase;
+}
+
+.history-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 18px;
+}
+
+.h-card {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  background: var(--surface-2);
+  border-radius: 16px;
+  box-shadow: 0 18px 44px rgba(0,0,0,.35), 0 0 0 1px var(--border);
+  transition: transform 380ms var(--ease), box-shadow 380ms var(--ease), opacity 320ms ease;
+  animation: h-in 560ms var(--ease) backwards;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+html[data-theme="light"] .h-card { box-shadow: 0 18px 44px rgba(60,90,150,.22), 0 0 0 1px rgba(255,255,255,.7); }
+
+@keyframes h-in { from { opacity: 0; transform: translateY(14px) scale(.97); } }
+
+.h-card:hover { transform: translateY(-6px); box-shadow: 0 30px 64px rgba(0,0,0,.5), 0 0 0 1px var(--border-strong); }
+.h-card.is-leaving { opacity: 0; transform: scale(.94); }
+
+.h-card img {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  object-fit: cover;
+  transition: transform 700ms var(--ease);
+}
+.h-card:hover img { transform: scale(1.05); }
+
+.h-card::after {
+  content: "";
+  position: absolute; inset: 0;
+  background: linear-gradient(180deg, transparent 42%, rgba(0,0,0,.82) 100%);
+}
+
+.h-info {
+  position: absolute; z-index: 2; left: 14px; right: 14px; bottom: 14px;
+  color: #fff;
+}
+.h-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 14px; font-weight: 750; line-height: 1.25;
+  text-shadow: 0 2px 12px rgba(0,0,0,.6);
+}
+.h-meta {
+  display: flex; justify-content: space-between; gap: 8px;
+  margin-top: 6px;
+  color: rgba(255,255,255,.72);
+  font-size: 11px; font-weight: 600;
+}
+.h-bar { height: 3px; margin-top: 10px; overflow: hidden; border-radius: 3px; background: rgba(255,255,255,.22); }
+.h-bar i { display: block; height: 100%; width: calc(var(--p, 0) * 100%); background: var(--accent); border-radius: inherit; }
+
+.h-remove {
+  position: absolute; z-index: 3; top: 10px; right: 10px;
+  display: grid; place-items: center;
+  width: 30px; height: 30px; padding: 0;
+  color: #fff;
+  background: rgba(10,10,12,.55);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 50%;
+  opacity: 0; transform: scale(.85);
+  cursor: pointer;
+  transition: opacity 220ms ease, transform 260ms var(--ease), background var(--transition);
+}
+.h-card:hover .h-remove, .h-remove:focus-visible { opacity: 1; transform: none; }
+.h-remove:hover { background: rgba(232,137,154,.85); }
+.h-remove svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
+
+.history-empty {
+  display: grid; justify-items: center; gap: 10px;
+  max-width: 420px; margin: 18vh auto 0;
+  text-align: center; color: var(--text-secondary);
+}
+.history-empty .empty-state-icon { font-size: 28px; color: var(--accent); }
+.history-empty h2 { margin: 0; color: var(--text); font-size: 20px; }
+.history-empty p { margin: 0; line-height: 1.6; font-size: 13px; }
+.history-empty .primary-button { margin-top: 12px; }
+
+@media (max-width: 1100px) { .history-page { padding: 48px 35px 56px; } }
+@media (max-width: 760px) {
+  .history-page { padding: 36px 16px 40px; }
+  .history-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+}
