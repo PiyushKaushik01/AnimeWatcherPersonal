@@ -8,6 +8,7 @@ import '../state/app_preferences.dart';
 import '../theme/app_theme.dart';
 import 'ambient_background.dart';
 import 'app_splash.dart';
+import 'profile_menu.dart';
 
 class AppShell extends StatelessWidget {
   const AppShell({
@@ -238,6 +239,15 @@ class _AppSidebarState extends State<AppSidebar> {
             expanded,
             palette,
           ),
+          _navItem(
+            context,
+            '/party',
+            'Watch party',
+            Icons.groups_outlined,
+            path == '/party',
+            expanded,
+            palette,
+          ),
           const Spacer(),
           Divider(color: palette.border, height: 16),
           _action(
@@ -260,7 +270,7 @@ class _AppSidebarState extends State<AppSidebar> {
             palette: palette,
           ),
           const SizedBox(height: 5),
-          _AniListBadge(expanded: expanded, palette: palette),
+          ProfileMenuButton(expanded: expanded, palette: palette),
           const SizedBox(height: 5),
           _action(
             context,
@@ -512,67 +522,4 @@ class _SidebarHoverState extends State<_SidebarHover> {
       child: widget.child,
     ),
   );
-}
-
-class _AniListBadge extends StatelessWidget {
-  const _AniListBadge({required this.expanded, required this.palette});
-  final bool expanded;
-  final AnimePalette palette;
-
-  String _shortName(String? account) {
-    if (account == null || account.isEmpty) return 'LINK';
-    final upper = account.toUpperCase();
-    return upper.length <= 4 ? upper : upper.substring(0, 4);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final account = context.watch<AppPreferences>().anilistUser;
-    return Container(
-      height: 39,
-      padding: EdgeInsets.symmetric(horizontal: expanded ? 10 : 0),
-      decoration: BoxDecoration(
-        border: Border.all(color: palette.border),
-        borderRadius: BorderRadius.circular(9),
-      ),
-      child: Row(
-        mainAxisAlignment: expanded
-            ? MainAxisAlignment.start
-            : MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 6,
-            height: 6,
-            decoration: const BoxDecoration(
-              color: Color(0xFF78D7A2),
-              shape: BoxShape.circle,
-            ),
-          ),
-          if (expanded) ...[
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'ANILIST',
-                style: TextStyle(
-                  color: palette.textMuted,
-                  fontSize: 9,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.1,
-                ),
-              ),
-            ),
-            Text(
-              _shortName(account),
-              style: TextStyle(
-                color: palette.textSecondary,
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.4,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
 }

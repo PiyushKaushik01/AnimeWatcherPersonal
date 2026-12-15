@@ -15,11 +15,14 @@ class AppPreferences extends ChangeNotifier {
   ThemeMode _themeMode = ThemeMode.dark;
   bool _compactSidebar = false;
   String anilistClientId = '';
+  String anilistClientSecret = '';
   String? anilistToken;
   String? anilistUser;
   String streamingApiBase = 'http://localhost:4000';
   bool autoStartServer = true;
   String serverProjectDir = '';
+  String supabaseUrl = '';
+  String supabaseAnonKey = '';
   List<AnimeMedia> _myList = [];
   List<AnimeMedia> _history = [];
   List<AnimeMedia> get myList => List.unmodifiable(_myList);
@@ -40,12 +43,15 @@ class AppPreferences extends ChangeNotifier {
       _myList = _decodeMedia(values['anime-list']);
       _history = _decodeMedia(values['anime-history']);
       anilistClientId = values['anilist-client-id'] as String? ?? '';
+      anilistClientSecret = values['anilist-client-secret'] as String? ?? '';
       anilistToken = values['anilist-token'] as String?;
       anilistUser = values['anilist-user'] as String?;
       final apiBase = values[_apiBaseKey] as String? ?? '';
       if (apiBase.trim().isNotEmpty) streamingApiBase = cleanApiBase(apiBase);
       autoStartServer = values[_autoStartKey] != 'false';
       serverProjectDir = (values[_serverDirKey] as String? ?? '').trim();
+      supabaseUrl = (values['supabase-url'] as String? ?? '').trim();
+      supabaseAnonKey = (values['supabase-anon-key'] as String? ?? '').trim();
       aniListService.setToken(anilistToken);
     } on Object {
       _themeMode = ThemeMode.dark;
@@ -110,6 +116,61 @@ class AppPreferences extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> saveAniListClientSecret(String secret) async {
+    anilistClientSecret = secret;
+    await _save();
+    notifyListeners();
+  }
+
+  /// Folds an imported MAL / AniList export into the local list.
+  ///
+  /// [replace] makes the import authoritative. Otherwise existing entries are
+  /// kept and conflicts take the imported progress when it is further along.
+  Future<int> importList(
+    List<AnimeMedia> entries, {
+    required bool replace,
+  }) async {
+    if (replace) {
+      _myList = List.of(entries);
+    } else {
+      final byId = {for (final item in _myList) item.id: item};
+      for (final entry in entries) {
+        final existing = byId[entry.id];
+        if (existing == null) {
+          byId[entry.id] = entry;
+          continue;
+        }
+        final progress =
+            (existing.listProgress ?? 0) > (entry.listProgress ?? 0)
+            ? existing.listProgress
+            : entry.listProgress;
+        final newerUpdated =
+            (entry.listUpdatedAt ?? DateTime(0)).isAfter(
+              existing.listUpdatedAt ?? DateTime(0),
+            )
+            ? entry
+            : existing;
+        byId[entry.id] = existing.copyWith(
+          listStatus: newerUpdated.listStatus ?? existing.listStatus,
+          listProgress: progress,
+          listScore: newerUpdated.listScore ?? existing.listScore,
+          listUpdatedAt: newerUpdated.listUpdatedAt ?? existing.listUpdatedAt,
+        );
+      }
+      _myList = byId.values.toList();
+    }
+    notifyListeners();
+    await _save();
+    return entries.length;
+  }
+
+  /// Applies the connected AniList profile name to preferences.
+  Future<void> saveAniListAccount({required String name}) async {
+    anilistUser = name;
+    notifyListeners();
+    await _save();
+  }
+
   Future<void> saveStreamingApiBase(String value) async {
     streamingApiBase = cleanApiBase(value);
     notifyListeners();
@@ -124,6 +185,43 @@ class AppPreferences extends ChangeNotifier {
 
   Future<void> saveServerProjectDir(String value) async {
     serverProjectDir = value.trim();
+    notifyListeners();
+    await _save();
+  }
+
+  /// Updates one imported/local entry (used when no AniList token exists).
+  Future<void> updateListEntry(
+    int id, {
+    required String status,
+    required int progress,
+    double? score,
+  }) async {
+    _myList = [
+      for (final item in _myList)
+        if (item.id == id)
+          item.copyWith(
+            listStatus: status,
+            listProgress: progress,
+            listScore: score ?? item.listScore,
+            listUpdatedAt: DateTime.now(),
+          )
+        else
+          item,
+    ];
+    notifyListeners();
+    await _save();
+  }
+
+  Future<void> saveWatchPartyConfig({
+    required String url,
+    required String anonKey,
+  }) async {
+    var clean = url.trim();
+    while (clean.endsWith('/')) {
+      clean = clean.substring(0, clean.length - 1);
+    }
+    supabaseUrl = clean;
+    supabaseAnonKey = anonKey.trim();
     notifyListeners();
     await _save();
   }
@@ -186,11 +284,14 @@ class AppPreferences extends ChangeNotifier {
           'anime-list': _myList.map((item) => item.toJson()).toList(),
           'anime-history': _history.map((item) => item.toJson()).toList(),
           'anilist-client-id': anilistClientId,
+          'anilist-client-secret': anilistClientSecret,
           if (anilistToken != null) 'anilist-token': anilistToken,
           if (anilistUser != null) 'anilist-user': anilistUser,
           _apiBaseKey: streamingApiBase,
           _autoStartKey: autoStartServer ? 'true' : 'false',
           _serverDirKey: serverProjectDir,
+          'supabase-url': supabaseUrl,
+          'supabase-anon-key': supabaseAnonKey,
         }),
       );
     } on Object {

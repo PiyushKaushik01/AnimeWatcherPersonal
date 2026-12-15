@@ -1007,11 +1007,11 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Widget _buildPage(AnimePalette palette) => SingleChildScrollView(
-    padding: const EdgeInsets.fromLTRB(26, 22, 26, 48),
+    padding: const EdgeInsets.fromLTRB(24, 22, 24, 48),
     child: Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1480),
+        constraints: const BoxConstraints(maxWidth: 2400),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

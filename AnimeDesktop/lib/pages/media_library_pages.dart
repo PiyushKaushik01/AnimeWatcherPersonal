@@ -16,6 +16,7 @@ import '../widgets/app_select.dart';
 import '../widgets/hero_fade.dart';
 import '../widgets/list_entry_editor.dart';
 import '../widgets/media_metadata.dart';
+import '../widgets/profile_menu.dart';
 import '../widgets/quick_search.dart';
 
 /* =========================================================
@@ -106,7 +107,7 @@ class _DetailsSkeleton extends StatelessWidget {
         Align(
           alignment: Alignment.bottomLeft,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(53, 0, 53, 62),
+            padding: const EdgeInsets.fromLTRB(53, 0, 53, 46),
             child: SizedBox(
               height: heroHeight,
               child: Align(
@@ -115,14 +116,14 @@ class _DetailsSkeleton extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     _Shimmer(
-                      width: (MediaQuery.sizeOf(context).width * 0.17).clamp(
-                        180.0,
-                        270.0,
+                      width: (MediaQuery.sizeOf(context).width * 0.145).clamp(
+                        150.0,
+                        218.0,
                       ),
                       height:
-                          (MediaQuery.sizeOf(context).width * 0.17).clamp(
-                            180.0,
-                            270.0,
+                          (MediaQuery.sizeOf(context).width * 0.145).clamp(
+                            150.0,
+                            218.0,
                           ) *
                           1.5,
                       radius: 16,
@@ -301,12 +302,28 @@ class _DetailsBodyState extends State<_DetailsBody> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _ViewTopBar(palette: palette),
-          _DetailsHero(
-            media: _media,
-            showLive: true,
-            onEditList: _openEditor,
-            onStep: _stepProgress,
+          SizedBox(
+            width: double.infinity,
+            height: _heroHeight(context),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _DetailsHero(
+                  media: _media,
+                  showLive: true,
+                  onEditList: _openEditor,
+                  onStep: _stepProgress,
+                ),
+                // The top bar floats over the artwork instead of stacking above
+                // it, so the hero starts at the very top edge with no band.
+                Positioned(
+                  top: 16,
+                  left: 53,
+                  right: 53,
+                  child: _ViewTopBar(palette: palette),
+                ),
+              ],
+            ),
           ),
           Align(
             alignment: Alignment.topCenter,
@@ -511,30 +528,39 @@ class _DetailsHero extends StatelessWidget {
                   if (heroImage.isEmpty)
                     _heroFallback(palette)
                   else ...[
+                    // Ambient wash. It is always the wide banner, or the
+                    // poster blurred far past recognition, so a portrait is
+                    // never stretched across a 3:1 band (the old smear).
                     Positioned.fill(
-                      child: ImageFiltered(
-                        imageFilter: ui.ImageFilter.blur(
-                          sigmaX: 34,
-                          sigmaY: 34,
+                      child: Transform.scale(
+                        scale: 1.14,
+                        child: ImageFiltered(
+                          imageFilter: ui.ImageFilter.blur(
+                            sigmaX: 38,
+                            sigmaY: 38,
+                          ),
+                          child: Image.network(
+                            heroImage,
+                            fit: BoxFit.cover,
+                            filterQuality: FilterQuality.medium,
+                            opacity: const AlwaysStoppedAnimation(0.62),
+                            errorBuilder: (_, _, _) => _heroFallback(palette),
+                          ),
                         ),
+                      ),
+                    ),
+                    // Only a real banner is drawn sharp. No banner means the
+                    // poster carries the art and this stays an ambient wash.
+                    if (media.bannerImage.isNotEmpty)
+                      Positioned.fill(
                         child: Image.network(
-                          heroImage,
+                          media.bannerImage,
                           fit: BoxFit.cover,
-                          opacity: const AlwaysStoppedAnimation(0.55),
-                          errorBuilder: (_, _, _) => _heroFallback(palette),
+                          alignment: const Alignment(0, -0.45),
+                          filterQuality: FilterQuality.high,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
                         ),
                       ),
-                    ),
-                    Positioned.fill(
-                      child: Image.network(
-                        media.bannerImage.isNotEmpty
-                            ? media.bannerImage
-                            : media.coverImage,
-                        fit: BoxFit.cover,
-                        alignment: const Alignment(0, -0.55),
-                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                      ),
-                    ),
                   ],
                   IgnorePointer(
                     child: DecoratedBox(
@@ -1470,7 +1496,21 @@ class _MyListPageState extends State<MyListPage> {
   String _sort = 'updated';
 
   UserLibrary get _library => context.read<UserLibrary>();
-  List<AnimeMedia> get _entries => _library.entries;
+
+  /// AniList entries plus anything imported locally, so an imported MAL or
+  /// AniList list is usable before (or without) linking an account.
+  List<AnimeMedia> get _entries {
+    final prefs = context.read<AppPreferences>();
+    final remote = _library.entries;
+    final local = prefs.myList;
+    if (local.isEmpty) return remote;
+    final ids = {for (final item in remote) item.id};
+    return [
+      ...remote,
+      for (final item in local)
+        if (!ids.contains(item.id)) item,
+    ];
+  }
 
   @override
   void initState() {
@@ -1565,6 +1605,17 @@ class _MyListPageState extends State<MyListPage> {
     if (total > 0 && next > total) return;
     final finishes = total > 0 && next >= total;
     final status = finishes ? 'COMPLETED' : media.listStatus ?? 'CURRENT';
+    final prefs = context.read<AppPreferences>();
+    if (prefs.anilistToken == null) {
+      await prefs.updateListEntry(
+        media.id,
+        status: status,
+        progress: next,
+        score: media.listScore,
+      );
+      if (mounted) setState(() {});
+      return;
+    }
     try {
       await aniListService.saveListEntry(
         mediaId: media.id,
@@ -1668,14 +1719,14 @@ class _MyListPageState extends State<MyListPage> {
                   ],
                 ),
                 const SizedBox(height: 22),
-                if (token != null) _buildTabs(palette),
+                if (_entries.isNotEmpty) _buildTabs(palette),
                 const SizedBox(height: 14),
-                if (token != null) _buildToolbar(palette),
+                if (_entries.isNotEmpty) _buildToolbar(palette),
                 const SizedBox(height: 18),
                 Row(
                   children: [
                     Text(
-                      token == null || loading
+                      _entries.isEmpty || loading
                           ? ''
                           : filtered
                           ? '${visible.length} of $tabTotal'
@@ -1855,18 +1906,18 @@ class _MyListPageState extends State<MyListPage> {
     bool loading,
     String? error,
   ) {
-    if (token == null) {
+    if (token == null && _entries.isEmpty) {
       return [
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 53),
           sliver: SliverToBoxAdapter(
             child: _ListNotice(
-              title: 'Link AniList to see your list',
+              title: 'Your list lives here',
               text:
-                  'Connect your AniList account in Settings and your anime '
-                  'will show up here.',
-              action: 'Open settings',
-              onAction: () => context.go('/settings'),
+                  'Sign in with AniList from the profile button, or import a '
+                  'MAL XML / AniList CSV list to fill this page.',
+              action: 'Import a list',
+              onAction: () => showImportListFlow(context),
               palette: palette,
             ),
           ),

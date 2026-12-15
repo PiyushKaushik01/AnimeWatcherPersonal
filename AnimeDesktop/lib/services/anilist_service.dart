@@ -26,6 +26,85 @@ class AniListService {
     }
   }
 
+  /// Verifies a freshly issued token and returns the profile the app shows in
+  /// the sidebar (name plus the account's own avatar).
+  Future<AniListViewer> verifyViewer(String token) async {
+    final previous = _accessToken;
+    _accessToken = token;
+    try {
+      final data = await _request(
+        'query { Viewer { id name avatar { large medium } } }',
+        {},
+      );
+      final viewer = data['Viewer'] as Map<String, dynamic>;
+      final avatar = viewer['avatar'] as Map<String, dynamic>? ?? const {};
+      return AniListViewer(
+        id: viewer['id'] as int? ?? 0,
+        name: viewer['name'] as String? ?? 'AniList user',
+        avatarUrl:
+            (avatar['large'] as String?) ?? (avatar['medium'] as String?) ?? '',
+      );
+    } catch (_) {
+      _accessToken = previous;
+      rethrow;
+    }
+  }
+
+  /// Resolves a batch of AniList media ids (used by CSV exports that carry
+  /// real media ids).
+  Future<List<AnimeMedia>> fetchByIds(List<int> ids) async {
+    if (ids.isEmpty) return const [];
+    final out = <AnimeMedia>[];
+    for (var start = 0; start < ids.length; start += 50) {
+      final chunk = ids.skip(start).take(50).toList();
+      final data = await _request(
+        'query (\$ids: [Int]) { Page(perPage: 50) { media(id_in: \$ids, type: ANIME) { $_mediaFields } } }',
+        {'ids': chunk},
+      );
+      final page = data['Page'] as Map<String, dynamic>? ?? const {};
+      final list = page['media'] as List<dynamic>? ?? const [];
+      out.addAll(
+        list.whereType<Map<String, dynamic>>().map(AnimeMedia.fromJson),
+      );
+    }
+    return out;
+  }
+
+  /// Adds MAL ids to a list of media, used by MAL XML imports.
+  Future<List<AnimeMedia>> fetchByMalIds(List<int> malIds) async {
+    if (malIds.isEmpty) return const [];
+    final out = <AnimeMedia>[];
+    for (var start = 0; start < malIds.length; start += 50) {
+      final chunk = malIds.skip(start).take(50).toList();
+      final data = await _request(
+        'query (\$ids: [Int]) { Page(perPage: 50) { media(idMal_in: \$ids, type: ANIME) { $_mediaFields } } }',
+        {'ids': chunk},
+      );
+      final page = data['Page'] as Map<String, dynamic>? ?? const {};
+      final list = page['media'] as List<dynamic>? ?? const [];
+      out.addAll(
+        list.whereType<Map<String, dynamic>>().map(AnimeMedia.fromJson),
+      );
+    }
+    return out;
+  }
+
+  /// Resolves a single title for CSV rows that only carry a name.
+  Future<AnimeMedia?> searchFirst(String title) async {
+    final cleaned = title.trim();
+    if (cleaned.isEmpty) return null;
+    final data = await _request(
+      'query (\$search: String) { Page(perPage: 1) { media(search: \$search, type: ANIME) { $_mediaFields } } }',
+      {'search': cleaned},
+    );
+    final page = data['Page'] as Map<String, dynamic>? ?? const {};
+    final list = page['media'] as List<dynamic>? ?? const [];
+    for (final item in list) {
+      if (item is Map<String, dynamic>) return AnimeMedia.fromJson(item);
+    }
+    return null;
+  }
+
   Future<int> _viewerId() async {
     final data = await _request('query { Viewer { id } }', {});
     return data['Viewer']['id'] as int;
@@ -719,6 +798,19 @@ class AniListService {
 }
 
 final aniListService = AniListService();
+
+/// The signed-in AniList account as the app displays it.
+class AniListViewer {
+  const AniListViewer({
+    required this.id,
+    required this.name,
+    required this.avatarUrl,
+  });
+
+  final int id;
+  final String name;
+  final String avatarUrl;
+}
 
 class AniListException implements Exception {
   const AniListException(this.message);

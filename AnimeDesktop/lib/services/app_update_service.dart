@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 /// The build's own version. Keep in sync with `version:` in pubspec.yaml.
-const String appVersion = '0.2.0';
+const String appVersion = '0.3.0';
 
 /// One published GitHub release, reduced to what the app needs to offer an
 /// update.

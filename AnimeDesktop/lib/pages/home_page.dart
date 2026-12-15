@@ -119,7 +119,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   double _heroHeight(BuildContext context) =>
-      (MediaQuery.sizeOf(context).height * 0.62).clamp(500.0, 690.0).toDouble();
+      (MediaQuery.sizeOf(context).height * 0.68).clamp(560.0, 760.0).toDouble();
 }
 
 /// Owns the auto-advance timer so rotating the hero never rebuilds the
@@ -311,7 +311,7 @@ class _HomeHero extends StatelessWidget {
                             color: isDark
                                 ? const Color(0xFFFAFAFA)
                                 : palette.text,
-                            fontSize: 54,
+                            fontSize: 56,
                             height: 1.08,
                             letterSpacing: -2.1,
                             shadows: isDark

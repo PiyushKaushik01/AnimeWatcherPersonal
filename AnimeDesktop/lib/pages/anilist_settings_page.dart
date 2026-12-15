@@ -1,43 +1,46 @@
-import 'dart:convert';
 import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import '../services/anilist_service.dart';
+
 import '../services/app_update_service.dart';
-import '../services/local_server.dart';
+import '../services/connection_test.dart';
+import '../services/watch_party_service.dart';
 import '../state/app_preferences.dart';
 import '../theme/app_theme.dart';
 
 class AniListSettingsPage extends StatefulWidget {
   const AniListSettingsPage({super.key});
+
   @override
   State<AniListSettingsPage> createState() => _AniListSettingsPageState();
 }
 
 class _AniListSettingsPageState extends State<AniListSettingsPage> {
-  late final TextEditingController _client;
-  late final TextEditingController _api;
-  late final TextEditingController _serverDir;
-  final _secret = TextEditingController();
-  bool _busy = false;
-  bool _apiBusy = false;
-  String? _message;
-  String? _apiMessage;
-  bool _apiOk = true;
+  late final TextEditingController _partyUrl;
+  late final TextEditingController _partyKey;
+  bool _testing = false;
+  bool _finished = false;
+  int _done = 0;
+  int _total = ConnectionTestService.probes.length;
+  String _label = '';
+  String? _testError;
+  List<ConnectionProbeResult> _results = const [];
+
+  bool _partySaved = false;
   bool _updateBusy = false;
   bool _updateChecked = false;
   bool _updateOk = true;
   bool _updateAvailable = false;
   String? _updateMessage;
   AppRelease? _release;
-  static const _redirect = 'http://127.0.0.1:43821/callback';
+
   @override
   void initState() {
     super.initState();
     final prefs = context.read<AppPreferences>();
-    _client = TextEditingController(text: prefs.anilistClientId);
-    _api = TextEditingController(text: prefs.streamingApiBase);
-    _serverDir = TextEditingController(text: prefs.serverProjectDir);
+    _partyUrl = TextEditingController(text: prefs.supabaseUrl);
+    _partyKey = TextEditingController(text: prefs.supabaseAnonKey);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _checkUpdates(silent: true);
     });
@@ -45,61 +48,65 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
 
   @override
   void dispose() {
-    _client.dispose();
-    _secret.dispose();
-    _api.dispose();
-    _serverDir.dispose();
+    _partyUrl.dispose();
+    _partyKey.dispose();
     super.dispose();
   }
 
-  Future<void> _saveApi() async {
+  Future<void> _runConnectionTest() async {
+    if (_testing) return;
     final prefs = context.read<AppPreferences>();
-    await prefs.saveStreamingApiBase(_api.text);
-    await prefs.saveServerProjectDir(_serverDir.text);
-    if (!mounted) return;
-    _api.text = prefs.streamingApiBase;
-    _serverDir.text = prefs.serverProjectDir;
     setState(() {
-      _apiMessage = 'Saved · ${prefs.streamingApiBase}';
-      _apiOk = true;
+      _testing = true;
+      _finished = false;
+      _done = 0;
+      _label = ConnectionTestService.probes.first.title;
+      _testError = null;
+      _results = const [];
     });
+    try {
+      final results = await const ConnectionTestService().run(
+        baseUrl: prefs.streamingApiBase,
+        autoStart: prefs.autoStartServer,
+        projectDir: prefs.serverProjectDir,
+        onProgress: (done, total, label, result) {
+          if (!mounted) return;
+          setState(() {
+            _done = done;
+            _total = total;
+            _label = label;
+            if (result != null) {
+              _results = [..._results, result];
+            }
+          });
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _testing = false;
+        _finished = true;
+        _results = results;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _testing = false;
+        _finished = true;
+        _testError = error.toString();
+      });
+    }
   }
 
-  Future<void> _testApi() => _checkServer(autoStart: null);
-
-  Future<void> _startServer() => _checkServer(autoStart: true);
-
-  /// Saves the current server fields, then asks the lifecycle manager to
-  /// check the API and (when allowed) start `node server.js`.
-  Future<void> _checkServer({required bool? autoStart}) async {
-    setState(() {
-      _apiBusy = true;
-      _apiMessage = null;
-    });
-    final prefs = context.read<AppPreferences>();
-    await prefs.saveStreamingApiBase(_api.text);
-    await prefs.saveServerProjectDir(_serverDir.text);
-    if (!mounted) return;
-    _api.text = prefs.streamingApiBase;
-    _serverDir.text = prefs.serverProjectDir;
-    final result = await LocalServerManager.instance.ensureRunning(
-      baseUrl: prefs.streamingApiBase,
-      autoStart: autoStart ?? prefs.autoStartServer,
-      projectDir: prefs.serverProjectDir,
+  Future<void> _saveParty() async {
+    await context.read<AppPreferences>().saveWatchPartyConfig(
+      url: _partyUrl.text,
+      anonKey: _partyKey.text,
     );
     if (!mounted) return;
-    setState(() {
-      _apiBusy = false;
-      _apiOk = result.running;
-      _apiMessage =
-          result.message ??
-          (result.running
-              ? 'Streaming server reachable at ${prefs.streamingApiBase}'
-              : 'No response from ${prefs.streamingApiBase}.');
-    });
+    watchPartyService.configure(url: _partyUrl.text, key: _partyKey.text);
+    setState(() => _partySaved = true);
   }
 
-  /// Asks GitHub for the latest release and compares it with this build.
   Future<void> _checkUpdates({bool silent = false}) async {
     if (_updateBusy) return;
     setState(() {
@@ -121,8 +128,7 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
             ? 'No releases have been published yet. '
                   'You are on v$appVersion, the latest build.'
             : available
-            ? 'Version ${release.version} is available. '
-                  'You are on v$appVersion.'
+            ? 'Version ${release.version} is available. You are on v$appVersion.'
             : 'You are up to date on v$appVersion. '
                   'The latest release is ${release.version}.';
       });
@@ -150,133 +156,19 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
     }
   }
 
-  Future<void> _authorize() async {
-    final id = _client.text.trim(), secret = _secret.text.trim();
-    if (id.isEmpty || secret.isEmpty) {
-      setState(
-        () => _message = 'Enter both AniList client ID and client secret.',
-      );
-      return;
-    }
-    final prefs = context.read<AppPreferences>();
-    await prefs.saveAniListClientId(id);
-    HttpServer? server;
-    setState(() => _busy = true);
-    try {
-      server = await HttpServer.bind(
-        InternetAddress.loopbackIPv4,
-        43821,
-        shared: false,
-      );
-      final auth = Uri.https('anilist.co', '/api/v2/oauth/authorize', {
-        'client_id': id,
-        'redirect_uri': _redirect,
-        'response_type': 'code',
-      });
-      await Process.run('rundll32', [
-        'url.dll,FileProtocolHandler',
-        auth.toString(),
-      ]);
-      if (mounted) {
-        setState(
-          () => _message = 'Waiting for AniList approval in your browser…',
-        );
-      }
-      final request = await server.first.timeout(const Duration(minutes: 3));
-      final code = request.uri.queryParameters['code'];
-      request.response.statusCode = 200;
-      request.response.headers.contentType = ContentType.html;
-      request.response.write(
-        '<html><body style="font:18px sans-serif;background:#101010;color:white;padding:48px">AniList linked. You may close this window.</body></html>',
-      );
-      await request.response.close();
-      if (code == null) {
-        throw Exception(
-          'AniList authorization was cancelled or returned no code.',
-        );
-      }
-      final tokenResult = await _exchangeToken(id, secret, code);
-      final payload = tokenResult.$1;
-      if (tokenResult.$2 < 200 || tokenResult.$2 >= 300) {
-        throw Exception(
-          'AniList token exchange HTTP ${tokenResult.$2}; Content-Type: ${payload['_contentType']}; ${payload['message'] ?? payload['error'] ?? 'Unknown response'}',
-        );
-      }
-      final token = payload['access_token'] as String?;
-      if (token == null) {
-        throw Exception('AniList did not return an access token.');
-      }
-      final user = await aniListService.verifyToken(token);
-      await prefs.saveAniListAuth(clientId: id, token: token, user: user);
-      if (mounted) setState(() => _message = 'Connected as $user');
-    } catch (e) {
-      if (mounted) {
-        setState(() => _message = 'AniList authorization failed: $e');
-      }
-    } finally {
-      await server?.close(force: true);
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<(Map<String, dynamic>, int)> _exchangeToken(
-    String id,
-    String secret,
-    String code,
-  ) async {
-    final client = HttpClient();
-    Future<(Map<String, dynamic>, int)> send({required bool json}) async {
-      final req = await client.postUrl(
-        Uri.https('anilist.co', '/api/v2/oauth/token'),
-      );
-      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      final data = {
-        'grant_type': 'authorization_code',
-        'client_id': id,
-        'client_secret': secret,
-        'redirect_uri': _redirect,
-        'code': code,
-      };
-      if (json) {
-        req.headers.contentType = ContentType.json;
-        req.write(jsonEncode(data));
-      } else {
-        req.headers.contentType = ContentType(
-          'application',
-          'x-www-form-urlencoded',
-        );
-        req.write(Uri(queryParameters: data).query);
-      }
-      final response = await req.close();
-      final text = await response.transform(utf8.decoder).join();
-      final payload = (jsonDecode(text) as Map<String, dynamic>)
-        ..['_contentType'] = json
-            ? 'application/json'
-            : 'application/x-www-form-urlencoded';
-      return (payload, response.statusCode);
-    }
-
-    try {
-      var result = await send(json: true);
-      if (result.$1['error'] == 'unsupported_grant_type') {
-        result = await send(json: false);
-      }
-      return result;
-    } finally {
-      client.close(force: true);
-    }
-  }
+  int get _passed => _results.where((result) => result.ok).length;
 
   @override
   Widget build(BuildContext context) {
     final p = context.animePalette;
     final prefs = context.watch<AppPreferences>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final progress = _total == 0 ? null : (_done / _total).clamp(0.0, 1.0);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(53, 50, 53, 72),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 940),
+        constraints: const BoxConstraints(maxWidth: 980),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -292,8 +184,8 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
             ),
             const SizedBox(height: 10),
             Text(
-              'Manage your AniList connection and the local streaming API '
-              'that powers episode playback.',
+              'Check that the app can reach its sources, and keep your watch '
+              'party and desktop build up to date.',
               style: TextStyle(
                 color: p.textSecondary,
                 fontSize: 13.5,
@@ -303,217 +195,154 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
             const SizedBox(height: 30),
             _SettingsCard(
               palette: p,
-              icon: Icons.account_circle_outlined,
-              title: 'AniList account',
-              subtitle: prefs.anilistUser == null
-                  ? 'Link AniList to view your list and sync status changes.'
-                  : 'Connected as ${prefs.anilistUser}',
-              children: [
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 460),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      TextField(
-                        controller: _client,
-                        decoration: const InputDecoration(
-                          labelText: 'AniList OAuth client ID',
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _secret,
-                        obscureText: true,
-                        decoration: const InputDecoration(
-                          labelText: 'AniList OAuth client secret',
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'Register this exact redirect URL in your AniList app: '
-                        '$_redirect',
-                        style: TextStyle(
-                          color: p.textMuted,
-                          fontSize: 12,
-                          height: 1.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: _busy ? null : _authorize,
-                      icon: const Icon(Icons.open_in_browser, size: 18),
-                      label: Text(
-                        _busy ? 'Waiting for AniList…' : 'Link AniList',
-                      ),
-                    ),
-                    if (prefs.anilistUser != null)
-                      TextButton(
-                        onPressed: () =>
-                            context.read<AppPreferences>().unlinkAniList(),
-                        child: const Text('Unlink account'),
-                      ),
-                  ],
-                ),
-                if (_message != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 14),
-                    child: Text(
-                      _message!,
-                      style: TextStyle(
-                        color: p.textSecondary,
-                        fontSize: 12.5,
-                        height: 1.5,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 22),
-            _SettingsCard(
-              palette: p,
-              icon: Icons.dns_outlined,
-              title: 'Streaming server',
+              icon: Icons.wifi_tethering_rounded,
+              title: 'Connection test',
               subtitle:
-                  'Episodes are resolved and proxied by the local Anivexa '
-                  'API. The app can start "node server.js" with the app and '
-                  'stop it on quit, or you can run it yourself in the project '
-                  'folder.',
+                  'Plays nothing. It opens five well-known anime through the '
+                  'same source order as the player (ReAnime → AniHQ → AniZone '
+                  '→ AnimeGG → KickAssAnime), resolves an episode, and fetches '
+                  'the first video bytes through the local proxy.',
               children: [
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 460),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      TextField(
-                        controller: _api,
-                        decoration: const InputDecoration(
-                          labelText: 'API base URL',
-                          hintText: 'http://localhost:4000',
-                        ),
-                        onSubmitted: (_) => _saveApi(),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Used for /episodes, /watch, /map and the /proxy '
-                        'stream relay.',
-                        style: TextStyle(
-                          color: p.textMuted,
-                          fontSize: 12,
-                          height: 1.5,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      TextField(
-                        controller: _serverDir,
-                        decoration: const InputDecoration(
-                          labelText: 'Project folder containing server.js',
-                          hintText: 'Auto-detected from the app location',
-                        ),
-                        onSubmitted: (_) => _saveApi(),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Only needed when the server folder is not a parent '
-                        'of the app.',
-                        style: TextStyle(
-                          color: p.textMuted,
-                          fontSize: 12,
-                          height: 1.5,
-                        ),
-                      ),
-                    ],
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: _finished && _testError == null ? 1 : progress,
+                    minHeight: 6,
+                    backgroundColor: p.surface3,
+                    color: _testError != null ? p.danger : p.accent,
                   ),
                 ),
-                const SizedBox(height: 14),
-                _SettingsSwitch(
-                  palette: p,
-                  icon: Icons.play_circle_outline,
-                  title: 'Start the local server with the app',
-                  subtitle:
-                      'Only for localhost. The app stops the server it '
-                      'started; a server you started yourself is never '
-                      'stopped.',
-                  value: prefs.autoStartServer,
-                  onChanged: (value) =>
-                      context.read<AppPreferences>().setAutoStartServer(value),
+                const SizedBox(height: 12),
+                Text(
+                  _testing
+                      ? 'Testing ${(_done + 1).clamp(1, _total)} of $_total · '
+                            '$_label'
+                      : _testError != null
+                      ? 'Test failed: $_testError'
+                      : _finished
+                      ? (_passed == _total
+                            ? 'All $_total titles are playable.'
+                            : '$_passed of $_total titles are playable.')
+                      : 'Run the test to check every source.',
+                  style: TextStyle(
+                    color: _testError != null
+                        ? p.danger
+                        : _finished && _passed < _total
+                        ? p.text
+                        : p.textSecondary,
+                    fontSize: 12.5,
+                    height: 1.5,
+                    fontWeight: _finished ? FontWeight.w600 : FontWeight.w400,
+                  ),
                 ),
-                const SizedBox(height: 14),
-                ListenableBuilder(
-                  listenable: LocalServerManager.instance,
-                  builder: (context, _) {
-                    final status = LocalServerManager.instance.status;
-                    if (status.phase == LocalServerPhase.unknown) {
-                      return const SizedBox.shrink();
-                    }
-                    final color = switch (status.phase) {
-                      LocalServerPhase.managed ||
-                      LocalServerPhase.running => const Color(0xFF6EE7A8),
-                      LocalServerPhase.failed => p.danger,
-                      _ => p.textMuted,
-                    };
-                    return _StatusPanel(
-                      palette: p,
-                      color: color,
-                      icon: switch (status.phase) {
-                        LocalServerPhase.managed ||
-                        LocalServerPhase.running => Icons.check_circle_outline,
-                        LocalServerPhase.failed => Icons.error_outline,
-                        _ => Icons.dns_outlined,
-                      },
-                      text:
-                          status.message ??
-                          'Streaming server: ${status.phase.name}',
-                    );
-                  },
-                ),
-                const SizedBox(height: 16),
+                if (_results.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  for (final result in _results) ...[
+                    _ProbeRow(palette: p, result: result),
+                    const SizedBox(height: 8),
+                  ],
+                ],
+                const SizedBox(height: 8),
                 Wrap(
                   spacing: 10,
                   runSpacing: 10,
                   children: [
                     FilledButton.icon(
-                      onPressed: _apiBusy ? null : _saveApi,
-                      icon: const Icon(Icons.save_outlined, size: 18),
-                      label: const Text('Save server'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: _apiBusy ? null : _testApi,
-                      icon: _apiBusy
+                      onPressed: _testing ? null : _runConnectionTest,
+                      icon: _testing
                           ? const SizedBox(
                               width: 15,
                               height: 15,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Icon(Icons.wifi_tethering, size: 18),
-                      label: Text(_apiBusy ? 'Checking…' : 'Test connection'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: _apiBusy ? null : _startServer,
-                      icon: const Icon(Icons.play_arrow_rounded, size: 19),
-                      label: const Text('Start server'),
+                          : const Icon(Icons.play_arrow_rounded, size: 19),
+                      label: Text(
+                        _testing
+                            ? 'Testing…'
+                            : _finished
+                            ? 'Test again'
+                            : 'Test connection',
+                      ),
                     ),
                   ],
                 ),
-                if (_apiMessage != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 14),
-                    child: _StatusPanel(
-                      palette: p,
-                      color: _apiOk ? const Color(0xFF6EE7A8) : p.danger,
-                      icon: _apiOk
-                          ? Icons.check_circle_outline
-                          : Icons.error_outline,
-                      text: _apiMessage!,
-                    ),
+              ],
+            ),
+            const SizedBox(height: 22),
+            _SettingsCard(
+              palette: p,
+              icon: Icons.groups_outlined,
+              title: 'Watch party',
+              subtitle:
+                  'A room shows who is in it (profile picture and name) and a '
+                  'live chat. Messages are deleted 24 hours after they are '
+                  'sent. Nothing about playback is shared.',
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextField(
+                        controller: _partyUrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Supabase project URL',
+                          hintText: 'https://abcdefgh.supabase.co',
+                        ),
+                        onChanged: (_) => setState(() => _partySaved = false),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _partyKey,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Supabase anon (public) key',
+                          hintText: 'eyJhbGciOi…',
+                        ),
+                        onChanged: (_) => setState(() => _partySaved = false),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Use the anon key only. It is designed to live in an '
+                        'app; row-level security protects the tables. The setup '
+                        'SQL ships in supabase/watch_party.sql.',
+                        style: TextStyle(
+                          color: p.textMuted,
+                          fontSize: 11.5,
+                          height: 1.55,
+                        ),
+                      ),
+                    ],
                   ),
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: _saveParty,
+                      icon: const Icon(Icons.save_outlined, size: 17),
+                      label: Text(
+                        _partySaved ? 'Saved' : 'Save party settings',
+                      ),
+                    ),
+                    Text(
+                      prefs.supabaseUrl.isEmpty
+                          ? 'Not configured yet'
+                          : (prefs.supabaseAnonKey.isEmpty
+                                ? 'Add the anon key to finish'
+                                : 'Ready · ${Uri.tryParse(prefs.supabaseUrl)?.host ?? prefs.supabaseUrl}'),
+                      style: TextStyle(
+                        color: prefs.supabaseAnonKey.isEmpty
+                            ? p.textMuted
+                            : const Color(0xFF6EE7A8),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
             const SizedBox(height: 22),
@@ -522,9 +351,9 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
               icon: Icons.system_update_alt_rounded,
               title: 'App updates',
               subtitle:
-                  'New builds are published as GitHub releases. Check here '
-                  'to see whether a newer version is available, then download '
-                  'it from the release page.',
+                  'New builds are published as GitHub releases. Check here to '
+                  'see whether a newer version is available, then download it '
+                  'from the release page.',
               children: [
                 _StatusPanel(
                   palette: p,
@@ -626,8 +455,76 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
   }
 }
 
-/// A titled group of related settings, framed like the other glass panels so
-/// the page reads as two clear sections instead of one long form.
+class _ProbeRow extends StatelessWidget {
+  const _ProbeRow({required this.palette, required this.result});
+
+  final AnimePalette palette;
+  final ConnectionProbeResult result;
+
+  @override
+  Widget build(BuildContext context) {
+    final ok = result.ok;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(13, 10, 15, 10),
+      decoration: BoxDecoration(
+        color: palette.surface2,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: palette.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            ok ? Icons.check_circle_outline : Icons.error_outline,
+            size: 16,
+            color: ok ? const Color(0xFF6EE7A8) : palette.danger,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  result.probe.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.text,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  ok
+                      ? '${result.providerLabel} · EP ${result.episode} · '
+                            '${result.message}'
+                      : result.message,
+                  style: TextStyle(
+                    color: palette.textMuted,
+                    fontSize: 11,
+                    height: 1.45,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            '${result.seconds.toStringAsFixed(1)} s',
+            style: TextStyle(
+              color: palette.textMuted,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A titled group of related settings, framed like the other glass panels.
 class _SettingsCard extends StatelessWidget {
   const _SettingsCard({
     required this.palette,
@@ -702,70 +599,7 @@ class _SettingsCard extends StatelessWidget {
   );
 }
 
-/// A switch row with an icon well and descriptive subtitle, sized to sit
-/// inside a settings card rather than a full-width list tile.
-class _SettingsSwitch extends StatelessWidget {
-  const _SettingsSwitch({
-    required this.palette,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final AnimePalette palette;
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
-    decoration: BoxDecoration(
-      color: palette.surface2,
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: palette.border),
-    ),
-    child: Row(
-      children: [
-        Icon(icon, size: 18, color: palette.textSecondary),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                  color: palette.text,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                subtitle,
-                style: TextStyle(
-                  color: palette.textMuted,
-                  fontSize: 11.5,
-                  height: 1.45,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        Switch(value: value, onChanged: onChanged),
-      ],
-    ),
-  );
-}
-
-/// Inline status strip used for both the lifecycle message and the result of
-/// the last connection test.
+/// Inline status strip used for the update check.
 class _StatusPanel extends StatelessWidget {
   const _StatusPanel({
     required this.palette,

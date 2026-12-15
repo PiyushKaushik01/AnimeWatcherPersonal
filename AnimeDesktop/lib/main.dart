@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 
 import 'app/anime_app.dart';
 import 'services/local_server.dart';
+import 'services/profile_store.dart';
+import 'services/watch_party_service.dart';
 import 'state/app_preferences.dart';
 import 'state/user_library.dart';
 
@@ -22,6 +24,14 @@ Future<void> main() async {
     ..maximumSizeBytes = 64 * 1024 * 1024;
   final preferences = AppPreferences();
   await preferences.load();
+  await ProfileStore.instance.load();
+  if (preferences.supabaseUrl.isNotEmpty &&
+      preferences.supabaseAnonKey.isNotEmpty) {
+    watchPartyService.configure(
+      url: preferences.supabaseUrl,
+      key: preferences.supabaseAnonKey,
+    );
+  }
 
   runApp(
     MultiProvider(

@@ -7,6 +7,7 @@ import '../pages/manga_page.dart';
 import '../pages/player_page.dart';
 import '../pages/media_library_pages.dart';
 import '../pages/anilist_settings_page.dart';
+import '../pages/watch_party_page.dart';
 
 GoRouter buildAppRouter() => GoRouter(
   initialLocation: '/',
@@ -45,6 +46,10 @@ GoRouter buildAppRouter() => GoRouter(
           startEpisode: int.tryParse(state.uri.queryParameters['ep'] ?? ''),
         ),
       ),
+    ),
+    GoRoute(
+      path: '/party',
+      pageBuilder: (context, state) => _page(state, const WatchPartyPage()),
     ),
     GoRoute(
       path: '/settings',
