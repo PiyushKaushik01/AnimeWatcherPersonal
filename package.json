@@ -7,6 +7,7 @@
     "start": "node server.js",
     "test": "node --test",
     "test:providers": "node scripts/provider-check.js",
+    "test:playback": "node scripts/player-reliability.js",
     "proxy:check": "node scripts/proxy-check.js"
   },
   "dependencies": {

@@ -97,9 +97,21 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && req.url.startsWith("/proxy")) {
     const qs = new NodeURL(req.url, `http://${req.headers.host}`);
     const target  = qs.searchParams.get("url");
-    const referer = qs.searchParams.get("ref") || "";
-    
+    const refParam = qs.searchParams.get("ref") || "";
+    const playlistKey = qs.searchParams.get("key") || "";
+
     if (!target) { res.writeHead(400); return res.end("missing url"); }
+
+    // FlixCloud-backed providers (ReAnime and others) serve their video chunks
+    // from fernbucket.cc, which only answers when the referer is the FlixCloud
+    // player origin. Provider site referers are rejected with HTTP 404.
+    const referer = (() => {
+      try {
+        const host = new NodeURL(target).hostname;
+        if (/(^|\.)fernbucket\.cc$/i.test(host)) return "https://flixcloud.cc/";
+      } catch {}
+      return refParam;
+    })();
 
     const opts = {
       headers: {
@@ -107,75 +119,162 @@ const server = http.createServer(async (req, res) => {
         "Referer": referer,
         "Origin": (() => { try { return new NodeURL(referer).origin; } catch { return ""; } })(),
         "Accept": "*/*",
+        ...(req.headers.range ? { "Range": req.headers.range } : {}),
       },
     };
 
-    const fetchWithRedirects = (url, options, hops = 0) => {
-      if (hops > 5) throw new Error("Too many redirects");
-      const u = new NodeURL(url);
-      const l = u.protocol === "https:" ? https : http;
-      return l.get(u, options, (up) => {
-        if ([301, 302, 303, 307, 308].includes(up.statusCode) && up.headers.location) {
-          const next = new NodeURL(up.headers.location, u).toString();
-          up.resume();
-          return fetchWithRedirects(next, options, hops + 1);
-        }
-        return up;
-      });
+    // libmpv/ffmpeg rejects HLS media segments whose URL does not end in a
+    // known extension (query strings confuse its suffix check), so the final
+    // characters of a proxied URL spell the extension.
+    const proxyUrl = (target, referer, key = playlistKey) => {
+      let ext = "ts";
+      try {
+        const path = new NodeURL(target).pathname;
+        const match = path.match(/\.([a-z0-9]{1,5})$/i);
+        const found = match ? match[1].toLowerCase() : "";
+        // ffmpeg's HLS demuxer only accepts a fixed list of segment suffixes,
+        // so extensions like .jpg (used by some CDNs for video chunks) are
+        // normalised to .ts.
+        const allowed = new Set([
+          "m3u8", "m3u", "ts", "m4s", "mp4", "m4v", "m4a", "aac", "ac3",
+          "eac3", "mp3", "opus", "flac", "vtt", "webvtt", "key",
+        ]);
+        if (allowed.has(found)) ext = found === "m3u" ? "m3u8" : found;
+      } catch {
+        // Keep the default extension.
+      }
+      return `/proxy?url=${encodeURIComponent(target)}&ref=${encodeURIComponent(referer)}&.${ext}` +
+        (key ? `&key=${encodeURIComponent(key)}` : "");
     };
 
+    // Some CDNs XOR the playlist with a per-stream key returned by /watch.
+    // The decoded text is a normal m3u8; child playlists use the same key.
+    const decodePlaylist = (body, key) => {
+      if (!key) return null;
+      try {
+        const raw = Buffer.from(String(body).trim(), "base64");
+        const keyBytes = Buffer.from(String(key), "base64");
+        if (!raw.length || !keyBytes.length) return null;
+        const out = Buffer.alloc(raw.length);
+        for (let i = 0; i < raw.length; i++) {
+          out[i] = raw[i] ^ keyBytes[i % keyBytes.length];
+        }
+        const text = out.toString("utf8").trim();
+        return text.startsWith("#EXTM3U") ? text : null;
+      } catch {
+        return null;
+      }
+    };
+
+    // Follow upstream redirects. Providers such as AnimeGG answer a media URL
+    // with 302 + `Location`; the old code returned the redirect *body* (which
+    // libmpv cannot play). Resolve only the final response, and keep the
+    // in-flight request so a player seeking away can abort it.
+    let activeRequest = null;
+    const fetchFinal = (url, options, hops = 0) => new Promise((resolve, reject) => {
+      if (hops > 5) return reject(new Error("Too many redirects"));
+      let u;
+      try {
+        u = new NodeURL(url);
+      } catch (error) {
+        return reject(error);
+      }
+      const l = u.protocol === "https:" ? https : http;
+      const request = l.get(u, options, (up) => {
+        if ([301, 302, 303, 307, 308].includes(up.statusCode) && up.headers.location) {
+          let next;
+          try {
+            next = new NodeURL(up.headers.location, u).toString();
+          } catch (error) {
+            up.resume();
+            return reject(error);
+          }
+          up.resume();
+          fetchFinal(next, options, hops + 1).then(resolve, reject);
+          return;
+        }
+        resolve({ response: up, url: u.toString() });
+      });
+      activeRequest = request;
+      request.on("error", reject);
+    });
+
+    // A player can abort a segment at any time (seek, source switch, window
+    // close). Never let that take the API server down.
+    req.on("error", () => {});
+    res.on("error", () => {});
+
     try {
-      const upstream = fetchWithRedirects(target, opts);
+      res.on("close", () => {
+        if (!res.writableEnded) activeRequest?.destroy();
+      });
 
-      upstream.on("response", (up) => {
-        const ct = (up.headers["content-type"] || "").toLowerCase();
-        const isMp4 = target.includes(".mp4") || ct.includes("video/mp4");
-        const isPlaylist = target.includes(".m3u8") || ct.includes("mpegurl");
-
-        if (isMp4) {
-          res.writeHead(200, { "Content-Type": "video/mp4", "Access-Control-Allow-Origin": "*" });
-          return up.pipe(res);
-        }
-
-        if (isPlaylist) {
-          let body = "";
-          up.setEncoding("utf8");
-          up.on("data", (c) => (body += c));
-          up.on("end", () => {
-            if (!body.trim().startsWith("#EXTM3U")) {
-              res.writeHead(502, { "Content-Type": "text/plain" });
-              return res.end("upstream did not return an m3u8:\n" + body.slice(0, 500));
-            }
-            const base = new NodeURL(target);
-            const rewritten = body.split("\n").map((line) => {
-              const l = line.trim();
-              if (!l) return line;
-              if (l.startsWith("#")) {
-                return line.replace(/URI="([^"]+)"/g, (_, u) => {
-                  const abs = new NodeURL(u, base).toString();
-                  return `URI="/proxy?url=${encodeURIComponent(abs)}&ref=${encodeURIComponent(referer)}"`;
-                });
-              }
-              const abs = new NodeURL(l, base).toString();
-              return `/proxy?url=${encodeURIComponent(abs)}&ref=${encodeURIComponent(referer)}`;
-            }).join("\n");
-            res.writeHead(200, { "Content-Type": "application/vnd.apple.mpegurl", "Access-Control-Allow-Origin": "*" });
-            res.end(rewritten);
+      fetchFinal(target, opts)
+        .then(({ response: up, url: finalUrl }) => {
+          const ct = (up.headers["content-type"] || "").toLowerCase();
+          const isPlaylist = finalUrl.includes(".m3u8") || ct.includes("mpegurl");
+          up.on("error", () => {
+            if (!res.writableEnded) res.destroy();
           });
-        } else {
-          // Fallback for segments (.ts, .m4s)
-          res.writeHead(200, { "Content-Type": up.headers["content-type"] || "video/mp2t", "Access-Control-Allow-Origin": "*" });
-          up.pipe(res);
-        }
-      });
 
-      upstream.on("error", (e) => {
-        if (!res.headersSent) res.writeHead(502, { "Content-Type": "text/plain" });
-        res.end("proxy error: " + e.message);
-      });
+          if (isPlaylist) {
+            let body = "";
+            up.setEncoding("utf8");
+            up.on("data", (c) => (body += c));
+            up.on("end", () => {
+              if (res.destroyed || res.writableEnded) return;
+              let text = body.trim();
+              if (!text.startsWith("#EXTM3U")) {
+                // Encrypted (XOR + Base64) playlists, e.g. FlixCloud.
+                const decoded = decodePlaylist(body, playlistKey);
+                if (decoded) text = decoded;
+              }
+              if (!text.startsWith("#EXTM3U")) {
+                res.writeHead(502, { "Content-Type": "text/plain" });
+                return res.end("upstream did not return an m3u8:\n" + body.slice(0, 500));
+              }
+              const base = new NodeURL(target);
+              const rewritten = text.split("\n").map((line) => {
+                const l = line.trim();
+                if (!l) return line;
+                if (l.startsWith("#")) {
+                  return line.replace(/URI="([^"]+)"/g, (_, u) => {
+                    const abs = new NodeURL(u, base).toString();
+                    return `URI="${proxyUrl(abs, referer)}"`;
+                  });
+                }
+                const abs = new NodeURL(l, base).toString();
+                return proxyUrl(abs, referer);
+              }).join("\n");
+              res.writeHead(200, { "Content-Type": "application/vnd.apple.mpegurl", "Access-Control-Allow-Origin": "*" });
+              res.end(rewritten);
+            });
+          } else {
+            if (res.destroyed) return;
+            // Segments, subtitles and keys: mirror the upstream status (206 for
+            // range requests) and headers so libmpv can seek and buffer.
+            const headers = {
+              "Content-Type": up.headers["content-type"] || "video/mp2t",
+              "Access-Control-Allow-Origin": "*",
+              "Accept-Ranges": up.headers["accept-ranges"] || "bytes",
+            };
+            for (const key of ["content-length", "content-range", "cache-control"]) {
+              if (up.headers[key]) headers[key.replace(/(^|-)([a-z])/g, (_, d, c) => d + c.toUpperCase())] = up.headers[key];
+            }
+            res.writeHead(up.statusCode || 200, headers);
+            up.pipe(res);
+          }
+        })
+        .catch((e) => {
+          if (res.destroyed || res.writableEnded) return;
+          if (!res.headersSent) res.writeHead(502, { "Content-Type": "text/plain" });
+          res.end("proxy error: " + e.message);
+        });
     } catch (err) {
-      if (!res.headersSent) res.writeHead(502, { "Content-Type": "text/plain" });
-      res.end("proxy error: " + err.message);
+      if (!res.destroyed && !res.writableEnded) {
+        if (!res.headersSent) res.writeHead(502, { "Content-Type": "text/plain" });
+        res.end("proxy error: " + err.message);
+      }
     }
     return;
   }
@@ -222,6 +321,25 @@ try {
 } catch (err) {
   console.error(`Proxy setup failed: ${err.message}`);
   process.exit(1);
+}
+
+// When the desktop app launches this server it passes its own PID. If that
+// process disappears (window close, crash, Task Manager), shut down so the
+// port and memory are released even when Dart never gets to run cleanup.
+const parentPid = Number(process.env.ANIVEXA_PARENT_PID) || 0;
+if (parentPid > 0) {
+  const watchdog = setInterval(() => {
+    try {
+      process.kill(parentPid, 0);
+    } catch (err) {
+      if (err.code !== "ESRCH") return;
+      console.log("Desktop app exited; stopping the server.");
+      clearInterval(watchdog);
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 1000).unref();
+    }
+  }, 1000);
+  watchdog.unref();
 }
 
 server.listen(PORT, () => {

@@ -1,0 +1,119 @@
+import 'dart:ui' show AppExitResponse;
+
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../router/app_router.dart';
+import '../services/local_server.dart';
+import '../state/app_preferences.dart';
+import '../state/navigation_state.dart';
+import '../state/user_library.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_shell.dart';
+import '../widgets/quick_search.dart';
+
+class AnimeApp extends StatefulWidget {
+  const AnimeApp({super.key});
+
+  @override
+  State<AnimeApp> createState() => _AnimeAppState();
+}
+
+class _AnimeAppState extends State<AnimeApp> {
+  late final GoRouter _router = buildAppRouter();
+  late final AppLifecycleListener _lifecycle;
+  final NavigationState _navigation = NavigationState();
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _router.routerDelegate.addListener(_recordSection);
+    HardwareKeyboard.instance.addHandler(_handleKey);
+    // Best-effort graceful shutdown when the platform asks the app to exit.
+    // The parent-PID watchdog in server.js covers window-close and crashes.
+    _lifecycle = AppLifecycleListener(onExitRequested: _handleExitRequest);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    _router.routerDelegate.removeListener(_recordSection);
+    HardwareKeyboard.instance.removeHandler(_handleKey);
+    _navigation.dispose();
+    super.dispose();
+  }
+
+  Future<AppExitResponse> _handleExitRequest() async {
+    await LocalServerManager.instance.stop();
+    return AppExitResponse.exit;
+  }
+
+  void _recordSection() {
+    final path = _router.routerDelegate.currentConfiguration.uri.path;
+    _navigation.record(path);
+  }
+
+  bool _handleKey(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.keyK &&
+        HardwareKeyboard.instance.isControlPressed) {
+      _openSearch();
+      return true;
+    }
+    return false;
+  }
+
+  void _openSearch() {
+    final context = _router.routerDelegate.navigatorKey.currentContext;
+    if (context != null) showQuickSearch(context);
+  }
+
+  Future<void> _bootstrap() async {
+    final token = context.read<AppPreferences>().anilistToken;
+    final library = context.read<UserLibrary>();
+    if (token != null) {
+      // Warm the cache but never block the shell for more than ~1.5s.
+      final load = library.ensureLoaded().catchError((_) {});
+      await Future.any([
+        load,
+        Future<void>.delayed(const Duration(seconds: 1)),
+      ]);
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    } else {
+      await Future<void>.delayed(const Duration(milliseconds: 650));
+    }
+    if (mounted) setState(() => _ready = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final preferences = context.watch<AppPreferences>();
+
+    return ChangeNotifierProvider<NavigationState>.value(
+      value: _navigation,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.keyK, control: true):
+              _openSearch,
+        },
+        child: MaterialApp.router(
+          title: 'Anime',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light,
+          darkTheme: AppTheme.dark,
+          themeMode: preferences.themeMode,
+          routerConfig: _router,
+          builder: (context, child) => AppShell(
+            router: _router,
+            bootReady: _ready,
+            child: child ?? const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+  }
+}
