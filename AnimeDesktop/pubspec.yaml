@@ -1,7 +1,7 @@
 name: anime_desktop
 description: Native Flutter desktop companion for the Anime reference frontend.
 publish_to: none
-version: 0.3.0+3
+version: 0.3.1+4
 
 environment:
   sdk: ^3.9.0
@@ -17,6 +17,7 @@ dependencies:
   media_kit: ^1.2.6
   media_kit_video: ^2.0.1
   media_kit_libs_windows_video: ^1.0.11
+  ffi: ^2.2.0
   xml: ^7.0.1
 dev_dependencies:
   flutter_test:

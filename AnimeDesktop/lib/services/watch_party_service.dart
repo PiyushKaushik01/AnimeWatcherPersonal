@@ -1,10 +1,173 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../models/anime_media.dart';
 import '../models/profile.dart';
+import 'supabase_client.dart';
+
+/// Where a room is in its life.
+enum PartyRoomStatus {
+  live,
+  scheduled,
+  ended;
+
+  static PartyRoomStatus fromWire(Object? value) => switch (value) {
+    'scheduled' => PartyRoomStatus.scheduled,
+    'ended' => PartyRoomStatus.ended,
+    _ => PartyRoomStatus.live,
+  };
+
+  String get wire => name;
+}
+
+/// A room's shared state: which anime and episode, who hosts, whether it is
+/// live or scheduled, and where playback should be. The host writes it; guests
+/// read it and follow.
+class PartyRoom {
+  const PartyRoom({
+    required this.code,
+    required this.name,
+    required this.publicRoom,
+    required this.hostProfileId,
+    required this.hostName,
+    required this.animeId,
+    required this.animeTitle,
+    required this.coverUrl,
+    required this.episode,
+    required this.positionMs,
+    required this.playing,
+    required this.stateAt,
+    required this.updatedAt,
+    this.status = PartyRoomStatus.live,
+    this.episodeTotal,
+    this.startAt,
+    this.startedAt,
+    this.endedAt,
+    this.createdAt,
+  });
+
+  final String code;
+  final String name;
+  final bool publicRoom;
+  final String hostProfileId;
+  final String hostName;
+  final int animeId;
+  final String animeTitle;
+  final String coverUrl;
+  final int episode;
+  final int positionMs;
+  final bool playing;
+  final DateTime stateAt;
+  final DateTime updatedAt;
+  final PartyRoomStatus status;
+  final int? episodeTotal;
+  final DateTime? startAt;
+
+  /// When the host actually started the shared stream. Null while the room is
+  /// waiting on its blurred pre-show stage (live but not started, or scheduled).
+  final DateTime? startedAt;
+  final DateTime? endedAt;
+  final DateTime? createdAt;
+
+  bool get isLive => status == PartyRoomStatus.live;
+  bool get isScheduled => status == PartyRoomStatus.scheduled;
+  bool get isEnded => status == PartyRoomStatus.ended;
+
+  /// True once the host started the stream, so playback is shared and visible.
+  bool get hasStarted => startedAt != null;
+
+  /// Where the room should be right now, allowing for time since the host's
+  /// last update while playing.
+  Duration positionAt(DateTime now) {
+    final base = Duration(milliseconds: max(0, positionMs));
+    if (!playing) return base;
+    final elapsed = now.difference(stateAt);
+    return elapsed.isNegative ? base : base + elapsed;
+  }
+
+  PartyRoom copyWith({
+    String? name,
+    bool? publicRoom,
+    String? hostProfileId,
+    String? hostName,
+    int? episode,
+    int? positionMs,
+    bool? playing,
+    DateTime? stateAt,
+    DateTime? updatedAt,
+    PartyRoomStatus? status,
+    int? episodeTotal,
+    DateTime? startAt,
+    DateTime? startedAt,
+    DateTime? endedAt,
+  }) => PartyRoom(
+    code: code,
+    name: name ?? this.name,
+    publicRoom: publicRoom ?? this.publicRoom,
+    hostProfileId: hostProfileId ?? this.hostProfileId,
+    hostName: hostName ?? this.hostName,
+    animeId: animeId,
+    animeTitle: animeTitle,
+    coverUrl: coverUrl,
+    episode: episode ?? this.episode,
+    positionMs: positionMs ?? this.positionMs,
+    playing: playing ?? this.playing,
+    stateAt: stateAt ?? this.stateAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    status: status ?? this.status,
+    episodeTotal: episodeTotal ?? this.episodeTotal,
+    startAt: startAt ?? this.startAt,
+    startedAt: startedAt ?? this.startedAt,
+    endedAt: endedAt ?? this.endedAt,
+    createdAt: createdAt,
+  );
+
+  static PartyRoom fromRow(Map<String, dynamic> row) => PartyRoom(
+    code: row['code'] as String? ?? '',
+    name: row['name'] as String? ?? 'Watch party',
+    publicRoom: (row['visibility'] as String? ?? 'code') == 'public',
+    hostProfileId: row['host_profile_id'] as String? ?? '',
+    hostName: row['host_name'] as String? ?? 'Host',
+    animeId: _asInt(row['anime_id']),
+    animeTitle: row['anime_title'] as String? ?? 'Anime',
+    coverUrl: row['cover_url'] as String? ?? '',
+    episode: max(1, _asInt(row['episode'])),
+    positionMs: _asInt(row['position_ms']),
+    playing: row['playing'] == true,
+    stateAt: _parseDate(row['state_at']),
+    updatedAt: _parseDate(row['updated_at']),
+    status: PartyRoomStatus.fromWire(row['status']),
+    episodeTotal: _asIntOrNull(row['episode_total']),
+    startAt: _parseDateOrNull(row['start_at']),
+    startedAt: _parseDateOrNull(row['started_at']),
+    endedAt: _parseDateOrNull(row['ended_at']),
+    createdAt: _parseDateOrNull(row['created_at']),
+  );
+
+  static int _asInt(Object? value) => switch (value) {
+    final int number => number,
+    final num number => number.toInt(),
+    final String text => int.tryParse(text) ?? 0,
+    _ => 0,
+  };
+
+  static int? _asIntOrNull(Object? value) => switch (value) {
+    final int number => number,
+    final num number => number.toInt(),
+    final String text => int.tryParse(text),
+    _ => null,
+  };
+
+  static DateTime _parseDate(Object? value) =>
+      _parseDateOrNull(value) ?? DateTime.now();
+
+  static DateTime? _parseDateOrNull(Object? value) {
+    if (value is String) return DateTime.tryParse(value)?.toLocal();
+    return null;
+  }
+}
 
 class PartyMember {
   const PartyMember({
@@ -13,6 +176,10 @@ class PartyMember {
     required this.avatarUrl,
     required this.lastSeen,
     required this.isSelf,
+    required this.isHost,
+    this.role = 'guest',
+    this.joinedAt,
+    this.typingAt,
   });
 
   final String profileId;
@@ -20,6 +187,19 @@ class PartyMember {
   final String avatarUrl;
   final DateTime lastSeen;
   final bool isSelf;
+  final bool isHost;
+  final String role;
+  final DateTime? joinedAt;
+  final DateTime? typingAt;
+
+  bool get isOnline =>
+      DateTime.now().difference(lastSeen) < const Duration(seconds: 15);
+
+  bool get isTyping {
+    final at = typingAt;
+    return at != null &&
+        DateTime.now().difference(at) < const Duration(seconds: 5);
+  }
 }
 
 class PartyMessage {
@@ -31,6 +211,7 @@ class PartyMessage {
     required this.body,
     required this.createdAt,
     required this.isSelf,
+    this.system = false,
   });
 
   final int id;
@@ -40,56 +221,328 @@ class PartyMessage {
   final String body;
   final DateTime createdAt;
   final bool isSelf;
+  final bool system;
 }
 
-/// Watch party over Supabase REST: a presence table with heartbeats and a chat
-/// table whose rows are deleted 24 hours after they are written.
+class PartyReaction {
+  const PartyReaction({
+    required this.id,
+    required this.profileId,
+    required this.name,
+    required this.emoji,
+    required this.createdAt,
+  });
+
+  final int id;
+  final String profileId;
+  final String name;
+  final String emoji;
+  final DateTime createdAt;
+}
+
+/// Everything the lobby needs in one read: public live/scheduled rooms, recent
+/// public ended rooms, rooms this profile belongs to, and online viewer counts.
+class PartyLobby {
+  const PartyLobby({
+    required this.publicLive,
+    required this.publicEnded,
+    required this.mine,
+    required this.viewerCounts,
+  });
+
+  final List<PartyRoom> publicLive;
+  final List<PartyRoom> publicEnded;
+  final List<PartyRoom> mine;
+  final Map<String, int> viewerCounts;
+
+  int viewersOf(String code) => viewerCounts[code] ?? 0;
+}
+
+/// Watch party over Supabase REST and database functions.
 ///
-/// Polling is deliberate. It needs no realtime client dependency, it survives
-/// dropped connections, and a 2 second cadence is plenty for chat.
+/// A room is a row in `party_rooms`. Host-only changes (playback, episode,
+/// visibility, start time, ending, promoting or removing viewers) go through
+/// the `party_*` functions in `supabase/watch_party_rooms.sql`, so a guest's
+/// app cannot take over the room with a plain table write. Presence, chat and
+/// reactions use `party_members`, `party_messages` and `party_reactions`.
 class WatchPartyService extends ChangeNotifier {
   WatchPartyService._();
 
   static final WatchPartyService instance = WatchPartyService._();
 
-  String _baseUrl = '';
-  String _anonKey = '';
+  static const _roomColumns =
+      'code,name,visibility,host_profile_id,host_name,anime_id,anime_title,'
+      'cover_url,episode,position_ms,playing,state_at,created_at,updated_at,'
+      'status,start_at,started_at,ended_at,episode_total';
+  static const _memberColumns =
+      'room,profile_id,display_name,avatar_url,last_seen,role,joined_at,'
+      'typing_at';
+  static const _messageColumns =
+      'id,room,profile_id,display_name,avatar_url,body,created_at,system';
+
+  final SupabaseClient _remote = SupabaseClient();
+
   String _room = '';
+  PartyRoom? _info;
   AppProfile? _me;
   List<PartyMember> _members = const [];
   List<PartyMessage> _messages = const [];
+  List<PartyReaction> _reactions = const [];
+  int _lastReactionId = 0;
   String? _error;
   bool _joining = false;
   bool _joined = false;
-  Timer? _poll;
-  Timer? _heartbeat;
-  String _presenceAvatar = '';
+  bool _ended = false;
+  bool _removed = false;
+  String _endedRoom = '';
+  String _removedRoom = '';
+  bool _typing = false;
+  bool _beating = false;
+  bool _pollingRoom = false;
+  bool _pollingChat = false;
+  bool _pollingReactions = false;
 
-  bool get configured => _baseUrl.isNotEmpty && _anonKey.isNotEmpty;
+  Timer? _roomTimer;
+  Timer? _chatTimer;
+  Timer? _heartbeatTimer;
+  Timer? _reactionTimer;
+  String _presenceAvatar = '';
+  DateTime _lastPush = DateTime.fromMillisecondsSinceEpoch(0);
+
+  bool get configured => _remote.configured;
+  String get host => _remote.host;
   bool get joined => _joined;
   bool get joining => _joining;
   String get room => _room;
+  PartyRoom? get info => _info;
   String? get error => _error;
   List<PartyMember> get members => _members;
   List<PartyMessage> get messages => _messages;
+  List<PartyReaction> get reactions => _reactions;
   AppProfile? get me => _me;
+  bool get typing => _typing;
 
-  void configure({required String url, required String key}) {
-    _baseUrl = _cleanUrl(url);
-    _anonKey = key.trim();
+  /// True when the host ended the room while this client was inside it.
+  bool get ended => _ended;
+  String get endedRoom => _endedRoom;
+
+  /// True when the host removed this client.
+  bool get removed => _removed;
+  String get removedRoom => _removedRoom;
+
+  bool get missingRoom => _ended && _info == null;
+
+  bool get isHost {
+    final info = _info;
+    final me = _me;
+    return info != null && me != null && info.hostProfileId == me.id;
+  }
+
+  int get onlineCount => _members.where((member) => member.isOnline).length;
+
+  List<String> get typingNames => [
+    for (final member in _members)
+      if (!member.isSelf && member.isTyping) member.name,
+  ];
+
+  /// Reads the lobby in one pass: public rooms, this profile's rooms and live
+  /// viewer counts for every card on screen.
+  Future<PartyLobby> fetchLobby({required AppProfile profile}) async {
+    if (!configured) {
+      return const PartyLobby(
+        publicLive: [],
+        publicEnded: [],
+        mine: [],
+        viewerCounts: {},
+      );
+    }
+    final liveRows = await _remote.select(
+      'party_rooms',
+      query: {
+        'select': _roomColumns,
+        'visibility': 'eq.public',
+        'status': 'in.(live,scheduled)',
+        'order': 'updated_at.desc',
+        'limit': '24',
+      },
+    );
+    final endedSince = DateTime.now()
+        .toUtc()
+        .subtract(const Duration(days: 7))
+        .toIso8601String();
+    final endedRows = await _remote.select(
+      'party_rooms',
+      query: {
+        'select': _roomColumns,
+        'visibility': 'eq.public',
+        'status': 'eq.ended',
+        'ended_at': 'gt.$endedSince',
+        'order': 'ended_at.desc',
+        'limit': '12',
+      },
+    );
+    final membership = await _remote.select(
+      'party_members',
+      query: {
+        'select': 'room',
+        'profile_id': 'eq.${profile.id}',
+        'order': 'last_seen.desc',
+        'limit': '60',
+      },
+    );
+    final codes = <String>{
+      for (final row in membership)
+        if ((row['room'] as String? ?? '').isNotEmpty) row['room'] as String,
+    }.toList();
+    final mineRows = codes.isEmpty
+        ? const <Map<String, dynamic>>[]
+        : await _remote.select(
+            'party_rooms',
+            query: {
+              'select': _roomColumns,
+              'code': 'in.(${codes.join(',')})',
+              'order': 'updated_at.desc',
+              'limit': '60',
+            },
+          );
+
+    final publicLive = [for (final row in liveRows) PartyRoom.fromRow(row)];
+    final publicEnded = [for (final row in endedRows) PartyRoom.fromRow(row)];
+    final mine = [for (final row in mineRows) PartyRoom.fromRow(row)];
+    final allCodes = <String>{
+      for (final room in [
+        ...publicLive,
+        ...publicEnded,
+        ...mine.where((room) => !room.isEnded),
+      ])
+        room.code,
+    };
+    final endedCodes = <String>{
+      for (final room in publicEnded) room.code,
+      for (final room in mine)
+        if (room.isEnded) room.code,
+    };
+    final counts = Map<String, int>.of(await _viewerCounts(allCodes));
+    counts.addAll(await _memberCounts(endedCodes));
+    return PartyLobby(
+      publicLive: publicLive,
+      publicEnded: publicEnded,
+      mine: mine,
+      viewerCounts: counts,
+    );
+  }
+
+  /// Ended rooms show how many viewers took part, not how many are online now.
+  Future<Map<String, int>> _memberCounts(Set<String> codes) async {
+    if (codes.isEmpty) return <String, int>{};
+    final rows = await _remote.select(
+      'party_members',
+      query: {
+        'select': 'room',
+        'room': 'in.(${codes.join(',')})',
+        'limit': '2000',
+      },
+    );
+    final counts = <String, int>{};
+    for (final row in rows) {
+      final code = row['room'] as String? ?? '';
+      if (code.isEmpty) continue;
+      counts[code] = (counts[code] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  /// Creates the room and joins it as the host. A future [startAt] creates a
+  /// scheduled room; otherwise the room is live immediately.
+  Future<String?> createRoom({
+    required AppProfile profile,
+    required AnimeMedia media,
+    required String name,
+    required bool publicRoom,
+    int episode = 1,
+    int? episodeTotal,
+    DateTime? startAt,
+    List<int>? avatarBytes,
+  }) async {
+    if (!configured) return 'Watch party needs an internet connection.';
+    if (_joined) await leave();
+    _joining = true;
+    _error = null;
+    _ended = false;
+    _removed = false;
     notifyListeners();
+    final title = name.trim().isEmpty ? media.title : name.trim();
+    try {
+      var code = '';
+      for (var attempt = 0; attempt < 6 && code.isEmpty; attempt++) {
+        final candidate = _newCode();
+        try {
+          final now = DateTime.now().toUtc().toIso8601String();
+          await _remote.insert('party_rooms', {
+            'code': candidate,
+            'name': title.length > 80 ? title.substring(0, 80) : title,
+            'visibility': publicRoom ? 'public' : 'code',
+            'host_profile_id': profile.id,
+            'host_name': profile.name,
+            'anime_id': media.id,
+            'anime_title': media.title,
+            'cover_url': media.coverImage,
+            'episode': max(1, episode),
+            'episode_total': episodeTotal,
+            'position_ms': 0,
+            'playing': false,
+            'state_at': now,
+            'updated_at': now,
+            'status': startAt == null
+                ? PartyRoomStatus.live.wire
+                : PartyRoomStatus.scheduled.wire,
+            'start_at': startAt?.toUtc().toIso8601String(),
+            'started_at': null,
+          });
+          code = candidate;
+        } on SupabaseException catch (error) {
+          // 409 means the random code is taken; try another.
+          if (!error.message.contains('409')) rethrow;
+        }
+      }
+      if (code.isEmpty) {
+        _joining = false;
+        notifyListeners();
+        return 'Could not reserve a room code. Try again.';
+      }
+      _joining = false;
+      return await join(
+        room: code,
+        profile: profile,
+        avatarBytes: avatarBytes,
+        created: true,
+      );
+    } on Object catch (error) {
+      _joining = false;
+      _error = friendlyError(error);
+      notifyListeners();
+      return _error;
+    }
   }
 
   Future<String?> join({
     required String room,
     required AppProfile profile,
     List<int>? avatarBytes,
+    bool created = false,
   }) async {
-    if (!configured) return 'Watch party is not configured yet.';
-    final code = _cleanRoom(room);
-    if (code.isEmpty) return 'Enter a room code first.';
+    if (!configured) return 'Watch party needs an internet connection.';
+    final code = cleanRoomCode(room);
+    if (code.length < 3) return 'Enter the room code your friend shared.';
+    if (_joined && _room != code && isHost) {
+      return 'End your current room before joining another one.';
+    }
+    // Moving to another room should not leave stale presence behind.
+    if (_joined && _room != code) await leave(closeRoom: false);
     _joining = true;
     _error = null;
+    _ended = false;
+    _removed = false;
     notifyListeners();
     try {
       var avatarUrl = profile.avatarUrl;
@@ -97,55 +550,204 @@ class WatchPartyService extends ChangeNotifier {
         final uploaded = await _uploadAvatar(code, profile.id, avatarBytes);
         if (uploaded != null) avatarUrl = uploaded;
       }
+      final result = await _remote.rpc('party_join', {
+        'p_room': code,
+        'p_profile_id': profile.id,
+        'p_display_name': profile.name,
+        'p_avatar_url': avatarUrl,
+        'p_created': created,
+      });
+      final failure = _rpcFailure(result);
+      if (failure != null) {
+        _joining = false;
+        notifyListeners();
+        return failure;
+      }
+      final rows = await _remote.select(
+        'party_rooms',
+        query: {'select': _roomColumns, 'code': 'eq.$code', 'limit': '1'},
+      );
+      if (rows.isEmpty) {
+        _joining = false;
+        notifyListeners();
+        return 'No room with the code ${code.toUpperCase()}. '
+            'Check the code and try again.';
+      }
       _room = code;
       _me = profile;
+      _info = PartyRoom.fromRow(rows.first);
       _presenceAvatar = avatarUrl;
-      await _upsertMember(code, profile, avatarUrl);
       _joined = true;
       _joining = false;
+      _typing = false;
+      _ended = false;
+      _removed = false;
+      _endedRoom = '';
+      _removedRoom = '';
+      _reactions = const [];
+      _lastReactionId = 0;
       notifyListeners();
-      await _refresh();
-      _poll?.cancel();
-      _heartbeat?.cancel();
-      _poll = Timer.periodic(
-        const Duration(milliseconds: 2500),
-        (_) => _refresh(),
-      );
-      _heartbeat = Timer.periodic(const Duration(seconds: 15), (_) => _beat());
+      await _refreshChat();
+      await _seedReactions();
+      _startTimers();
       return null;
     } on Object catch (error) {
       _joining = false;
-      _joined = false;
-      _error = _friendly(error);
+      _error = friendlyError(error);
       notifyListeners();
       return _error;
     }
   }
 
-  Future<void> leave() async {
-    _poll?.cancel();
-    _heartbeat?.cancel();
-    _poll = null;
-    _heartbeat = null;
-    final roomCode = _room;
-    final profile = _me;
-    _joined = false;
-    _room = '';
-    _presenceAvatar = '';
-    _members = const [];
-    _messages = const [];
-    _error = null;
+  /// Leaves the current room. A host leaving also ends the room, unless the
+  /// caller explicitly keeps it open.
+  Future<void> leave({bool closeRoom = true}) async {
+    final code = _room;
+    final me = _me;
+    final wasHost = isHost;
+    _cancelTimers();
+    _clearLocal();
     notifyListeners();
-    if (roomCode.isNotEmpty && profile != null) {
-      try {
-        await _delete(
-          'party_members',
-          'room=eq.${Uri.encodeComponent(roomCode)}'
-              '&profile_id=eq.${Uri.encodeComponent(profile.id)}',
-        );
-      } on Object {
-        // Leaving locally is enough; stale presence expires by heartbeat.
+    if (code.isEmpty || me == null) return;
+    try {
+      if (wasHost && closeRoom) {
+        await _remote.rpc('party_end_room', {'p_room': code, 'p_actor': me.id});
+      } else {
+        await _remote.rpc('party_leave', {
+          'p_room': code,
+          'p_profile_id': me.id,
+        });
       }
+    } on Object {
+      // Presence and ended rooms expire on their own if this call fails.
+    }
+  }
+
+  /// Host action: end the room for everyone. The local state becomes the
+  /// ended screen so the host sees the same result as every guest.
+  Future<String?> endRoom() async {
+    final me = _me;
+    if (!_joined || me == null) return 'Join a room first.';
+    final code = _room;
+    try {
+      final result = await _remote.rpc('party_end_room', {
+        'p_room': code,
+        'p_actor': me.id,
+      });
+      final failure = _rpcFailure(result);
+      if (failure != null) return failure;
+      _markEnded(code);
+      return null;
+    } on Object catch (error) {
+      final message = friendlyError(error);
+      _setError(message);
+      return message;
+    }
+  }
+
+  /// Host action: start a room that is waiting for its host (live waiting
+  /// rooms and scheduled rooms alike).
+  Future<String?> goLive() async {
+    final failure = await _hostAction('party_go_live', {});
+    if (failure != null) return failure;
+    if (_info?.hasStarted != true) {
+      const message =
+          'The room did not start. Run the latest '
+          'supabase/watch_party_rooms.sql in Supabase, then try again.';
+      _setError(message);
+      return message;
+    }
+    return null;
+  }
+
+  Future<String?> setEpisode(int episode) =>
+      _hostAction('party_set_episode', {'p_episode': episode});
+
+  Future<String?> setVisibility({required bool publicRoom}) => _hostAction(
+    'party_set_visibility',
+    {'p_visibility': publicRoom ? 'public' : 'code'},
+  );
+
+  Future<String?> setStartAt(DateTime? startAt) => _hostAction(
+    'party_set_start',
+    {'p_start_at': startAt?.toUtc().toIso8601String()},
+  );
+
+  Future<String?> transferHost(String profileId) =>
+      _hostAction('party_transfer_host', {'p_new_host_id': profileId});
+
+  Future<String?> removeMember(String profileId) =>
+      _hostAction('party_remove_member', {'p_target': profileId});
+
+  Future<String?> _hostAction(
+    String function,
+    Map<String, dynamic> params,
+  ) async {
+    final me = _me;
+    if (!_joined || me == null) return 'Join a room first.';
+    try {
+      final result = await _remote.rpc(function, {
+        'p_room': _room,
+        'p_actor': me.id,
+        ...params,
+      });
+      final failure = _rpcFailure(result);
+      if (failure != null) return failure;
+      // Refresh directly rather than through the poll timer's guard so the UI
+      // always reflects the action that was just taken.
+      await _refreshRoom();
+      await _pollChat();
+      return null;
+    } on Object catch (error) {
+      final message = friendlyError(error);
+      _setError(message);
+      return message;
+    }
+  }
+
+  /// Called by the host's player: publishes position, play state and episode.
+  Future<void> reportState({
+    required Duration position,
+    required bool playing,
+    required int episode,
+    bool immediate = false,
+  }) async {
+    final info = _info;
+    if (!_joined ||
+        info == null ||
+        !isHost ||
+        !info.isLive ||
+        !info.hasStarted) {
+      return;
+    }
+    final now = DateTime.now().toUtc();
+    if (!immediate &&
+        now.difference(_lastPush) < const Duration(milliseconds: 900)) {
+      return;
+    }
+    _lastPush = now;
+    _info = info.copyWith(
+      positionMs: position.inMilliseconds,
+      playing: playing,
+      episode: episode,
+      stateAt: now,
+      updatedAt: now,
+    );
+    try {
+      final result = await _remote.rpc('party_set_playback', {
+        'p_room': info.code,
+        'p_actor': _me!.id,
+        'p_position_ms': position.inMilliseconds,
+        'p_playing': playing,
+        'p_episode': episode,
+      });
+      final failure = _rpcFailure(result);
+      if (failure != null) {
+        if (result['error'] == 'ended') _markEnded(info.code);
+        if (result['error'] == 'not_host') unawaited(_pollRoom());
+      }
+    } on Object catch (error) {
+      _setError(friendlyError(error));
     }
   }
 
@@ -155,106 +757,389 @@ class WatchPartyService extends ChangeNotifier {
     final profile = _me;
     if (profile == null) return null;
     try {
-      await _post('party_messages', {
+      await _remote.insert('party_messages', {
         'room': _room,
         'profile_id': profile.id,
         'display_name': profile.name,
         'avatar_url': _avatarFor(profile),
         'body': body.length > 1000 ? body.substring(0, 1000) : body,
-      }, prefer: 'return=minimal');
-      await _refresh();
+      });
+      await _pollChat();
       return null;
     } on Object catch (error) {
-      final message = _friendly(error);
-      _error = message;
-      notifyListeners();
+      final message = friendlyError(error);
+      _setError(message);
       return message;
     }
   }
 
-  Future<void> _refresh() async {
+  /// Marks this client as typing. The flag is stored on the member row by the
+  /// next heartbeat, so other viewers can show "X is typing…".
+  void setTyping(bool typing) {
+    if (!_joined || _typing == typing) return;
+    _typing = typing;
+    if (!typing) unawaited(_clearTyping());
+  }
+
+  Future<void> _clearTyping() async {
+    final me = _me;
+    if (!_joined || me == null) return;
+    try {
+      await _remote.rpc('party_heartbeat', {
+        'p_room': _room,
+        'p_profile_id': me.id,
+        'p_typing': false,
+        'p_clear_typing': true,
+        'p_avatar_url': _avatarFor(me),
+      });
+    } on Object {
+      // The next heartbeat will keep the member present.
+    }
+  }
+
+  Future<String?> sendReaction(String emoji) async {
+    final me = _me;
+    if (!_joined || me == null) return 'Join a room first.';
+    try {
+      final result = await _remote.rpc('party_send_reaction', {
+        'p_room': _room,
+        'p_profile_id': me.id,
+        'p_emoji': emoji,
+      });
+      final failure = _rpcFailure(result);
+      if (failure != null) return failure;
+      unawaited(_pollReactions());
+      return null;
+    } on Object catch (error) {
+      final message = friendlyError(error);
+      _setError(message);
+      return message;
+    }
+  }
+
+  Future<Map<String, int>> _viewerCounts(Set<String> codes) async {
+    if (codes.isEmpty) return <String, int>{};
+    final onlineSince = DateTime.now()
+        .toUtc()
+        .subtract(const Duration(seconds: 15))
+        .toIso8601String();
+    final rows = await _remote.select(
+      'party_members',
+      query: {
+        'select': 'room,profile_id,last_seen',
+        'room': 'in.(${codes.join(',')})',
+        'last_seen': 'gt.$onlineSince',
+        'limit': '2000',
+      },
+    );
+    final counts = <String, int>{};
+    for (final row in rows) {
+      final code = row['room'] as String? ?? '';
+      if (code.isEmpty) continue;
+      counts[code] = (counts[code] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  void _startTimers() {
+    _cancelTimers();
+    _roomTimer = Timer.periodic(
+      const Duration(milliseconds: 1000),
+      (_) => unawaited(_pollRoom()),
+    );
+    _chatTimer = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => unawaited(_pollChat()),
+    );
+    _heartbeatTimer = Timer.periodic(
+      const Duration(seconds: 4),
+      (_) => unawaited(_beat()),
+    );
+    _reactionTimer = Timer.periodic(
+      const Duration(milliseconds: 1000),
+      (_) => unawaited(_pollReactions()),
+    );
+    unawaited(_beat());
+  }
+
+  void _cancelTimers() {
+    _roomTimer?.cancel();
+    _chatTimer?.cancel();
+    _heartbeatTimer?.cancel();
+    _reactionTimer?.cancel();
+    _roomTimer = null;
+    _chatTimer = null;
+    _heartbeatTimer = null;
+    _reactionTimer = null;
+  }
+
+  Future<void> _pollRoom() async {
+    if (!_joined || _pollingRoom) return;
+    _pollingRoom = true;
+    try {
+      await _refreshRoom();
+    } finally {
+      _pollingRoom = false;
+    }
+  }
+
+  Future<void> _refreshRoom() async {
     if (!_joined) return;
+    final code = _room;
+    try {
+      final rows = await _remote.select(
+        'party_rooms',
+        query: {'select': _roomColumns, 'code': 'eq.$code', 'limit': '1'},
+      );
+      if (!_joined || _room != code) return;
+      if (rows.isEmpty) {
+        _markEnded(code, keepInfo: false);
+        return;
+      }
+      final room = PartyRoom.fromRow(rows.first);
+      _info = room;
+      if (room.isEnded) {
+        _markEnded(room.code);
+        return;
+      }
+      notifyListeners();
+    } on Object catch (error) {
+      if (friendlyError(error).contains('latest setup')) {
+        _setError(friendlyError(error));
+      }
+      // A dropped poll is not an error worth showing; the next one catches up.
+    }
+  }
+
+  Future<void> _pollChat() async {
+    if (!_joined || _pollingChat) return;
+    _pollingChat = true;
     try {
       final roomCode = _room;
       final since = DateTime.now()
           .toUtc()
           .subtract(const Duration(hours: 24))
           .toIso8601String();
-      final memberRows = await _get('party_members', {
-        'select': '*',
-        'room': 'eq.$roomCode',
-        'order': 'last_seen.desc',
-      });
-      final messageRows = await _get('party_messages', {
-        'select': '*',
-        'room': 'eq.$roomCode',
-        'created_at': 'gt.$since',
-        'order': 'created_at.asc',
-        'limit': '300',
-      });
-      final now = DateTime.now().toUtc();
+      final memberRows = await _remote.select(
+        'party_members',
+        query: {
+          'select': _memberColumns,
+          'room': 'eq.$roomCode',
+          'order': 'joined_at.asc',
+        },
+      );
+      final messageRows = await _remote.select(
+        'party_messages',
+        query: {
+          'select': _messageColumns,
+          'room': 'eq.$roomCode',
+          'created_at': 'gt.$since',
+          'order': 'created_at.asc',
+          'limit': '300',
+        },
+      );
       final me = _me;
-      _members = [
+      final hostId = _info?.hostProfileId ?? '';
+      final members = <PartyMember>[
         for (final row in memberRows)
-          if (row is Map<String, dynamic> &&
-              _seenRecently(row['last_seen'], now))
-            PartyMember(
-              profileId: row['profile_id'] as String? ?? '',
-              name: row['display_name'] as String? ?? 'Guest',
-              avatarUrl: row['avatar_url'] as String? ?? '',
-              lastSeen: _parseDate(row['last_seen']),
-              isSelf:
-                  me != null && (row['profile_id'] as String? ?? '') == me.id,
-            ),
+          PartyMember(
+            profileId: row['profile_id'] as String? ?? '',
+            name: row['display_name'] as String? ?? 'Guest',
+            avatarUrl: row['avatar_url'] as String? ?? '',
+            lastSeen: _parseDate(row['last_seen']),
+            isSelf: me != null && (row['profile_id'] as String? ?? '') == me.id,
+            isHost:
+                (row['profile_id'] as String? ?? '') == hostId ||
+                row['role'] == 'host',
+            role: row['role'] as String? ?? 'guest',
+            joinedAt: _parseDateOrNull(row['joined_at']),
+            typingAt: _parseDateOrNull(row['typing_at']),
+          ),
       ];
+      members.sort((a, b) {
+        if (a.isHost != b.isHost) return a.isHost ? -1 : 1;
+        if (a.isOnline != b.isOnline) return a.isOnline ? -1 : 1;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+      _members = members;
       _messages = [
         for (final row in messageRows)
-          if (row is Map<String, dynamic>)
-            PartyMessage(
-              id: _asInt(row['id']),
-              profileId: row['profile_id'] as String? ?? '',
-              name: row['display_name'] as String? ?? 'Guest',
-              avatarUrl: row['avatar_url'] as String? ?? '',
-              body: row['body'] as String? ?? '',
-              createdAt: _parseDate(row['created_at']),
-              isSelf:
-                  me != null && (row['profile_id'] as String? ?? '') == me.id,
-            ),
+          PartyMessage(
+            id: _asInt(row['id']),
+            profileId: row['profile_id'] as String? ?? '',
+            name: row['display_name'] as String? ?? 'Guest',
+            avatarUrl: row['avatar_url'] as String? ?? '',
+            body: row['body'] as String? ?? '',
+            createdAt: _parseDate(row['created_at']),
+            isSelf: me != null && (row['profile_id'] as String? ?? '') == me.id,
+            system: row['system'] == true,
+          ),
       ];
       _error = null;
       notifyListeners();
     } on Object catch (error) {
-      _error = _friendly(error);
+      final message = friendlyError(error);
+      if (message.contains('latest setup')) _setError(message);
+    } finally {
+      _pollingChat = false;
+    }
+  }
+
+  Future<void> _refreshChat() async {
+    _pollingChat = false;
+    await _pollChat();
+  }
+
+  Future<void> _seedReactions() async {
+    try {
+      final rows = await _remote.select(
+        'party_reactions',
+        query: {
+          'select': 'id',
+          'room': 'eq.$_room',
+          'order': 'id.desc',
+          'limit': '1',
+        },
+      );
+      if (rows.isNotEmpty) _lastReactionId = _asInt(rows.first['id']);
+    } on Object {
+      // The next poll will seed itself when the first id is unknown.
+    }
+  }
+
+  Future<void> _pollReactions() async {
+    if (!_joined || _pollingReactions) return;
+    _pollingReactions = true;
+    try {
+      final rows = await _remote.select(
+        'party_reactions',
+        query: {
+          'select': 'id,room,profile_id,display_name,emoji,created_at',
+          'room': 'eq.$_room',
+          'id': 'gt.$_lastReactionId',
+          'order': 'id.asc',
+          'limit': '50',
+        },
+      );
+      if (rows.isEmpty) return;
+      final me = _me;
+      final fresh = <PartyReaction>[];
+      for (final row in rows) {
+        final id = _asInt(row['id']);
+        if (id <= _lastReactionId) continue;
+        _lastReactionId = id;
+        fresh.add(
+          PartyReaction(
+            id: id,
+            profileId: row['profile_id'] as String? ?? '',
+            name: row['display_name'] as String? ?? 'Guest',
+            emoji: row['emoji'] as String? ?? '',
+            createdAt: _parseDate(row['created_at']),
+          ),
+        );
+      }
+      if (fresh.isEmpty) return;
+      final merged = [..._reactions, ...fresh];
+      _reactions = merged.length > 40
+          ? merged.sublist(merged.length - 40)
+          : merged;
+      // Keep a marker so a client that joins an old room never floats every
+      // historical emoji on its first poll.
+      if (me == null) _reactions = const [];
       notifyListeners();
+    } on Object {
+      // Reactions are decorative; a dropped poll is not worth an error banner.
+    } finally {
+      _pollingReactions = false;
     }
   }
 
   Future<void> _beat() async {
     final me = _me;
-    if (!_joined || me == null) return;
+    if (!_joined || me == null || _beating) return;
+    _beating = true;
     try {
-      await _upsertMember(_room, me, _avatarFor(me));
-    } on Object {
-      // The next poll reports a persistent problem.
+      final result = await _remote.rpc('party_heartbeat', {
+        'p_room': _room,
+        'p_profile_id': me.id,
+        'p_typing': _typing,
+        'p_clear_typing': false,
+        'p_avatar_url': _avatarFor(me),
+      });
+      final error = result['error'] as String?;
+      if (error == 'ended') {
+        _markEnded(_room);
+        return;
+      }
+      if (error == 'removed' || error == 'missing') {
+        _markRemoved(_room);
+        return;
+      }
+      if (result['host_changed'] == true) {
+        await _pollRoom();
+        await _pollChat();
+      }
+    } on Object catch (error) {
+      final message = friendlyError(error);
+      if (message.contains('latest setup')) _setError(message);
+    } finally {
+      _beating = false;
     }
   }
 
-  Future<void> _upsertMember(
-    String roomCode,
-    AppProfile profile,
-    String avatarUrl,
-  ) => _post(
-    'party_members',
-    {
-      'room': roomCode,
-      'profile_id': profile.id,
-      'display_name': profile.name,
-      'avatar_url': avatarUrl,
-      'last_seen': DateTime.now().toUtc().toIso8601String(),
-    },
-    query: {'on_conflict': 'room,profile_id'},
-    prefer: 'resolution=merge-duplicates,return=minimal',
-  );
+  void _markEnded(String code, {bool keepInfo = true}) {
+    _cancelTimers();
+    _joined = false;
+    _typing = false;
+    _ended = true;
+    _endedRoom = code;
+    _removed = false;
+    _members = const [];
+    if (!keepInfo) _info = null;
+    if (_info != null) {
+      _info = _info!.copyWith(
+        status: PartyRoomStatus.ended,
+        endedAt: DateTime.now(),
+        playing: false,
+      );
+    }
+    notifyListeners();
+  }
+
+  void _markRemoved(String code) {
+    _cancelTimers();
+    _joined = false;
+    _typing = false;
+    _removed = true;
+    _removedRoom = code;
+    _ended = false;
+    _members = const [];
+    notifyListeners();
+  }
+
+  void _clearLocal() {
+    _joined = false;
+    _room = '';
+    _info = null;
+    _me = null;
+    _presenceAvatar = '';
+    _members = const [];
+    _messages = const [];
+    _reactions = const [];
+    _lastReactionId = 0;
+    _error = null;
+    _ended = false;
+    _removed = false;
+    _endedRoom = '';
+    _removedRoom = '';
+    _typing = false;
+  }
+
+  void _setError(String message) {
+    if (_error == message) return;
+    _error = message;
+    notifyListeners();
+  }
 
   String _avatarFor(AppProfile profile) =>
       _presenceAvatar.isNotEmpty ? _presenceAvatar : profile.avatarUrl;
@@ -265,103 +1150,64 @@ class WatchPartyService extends ChangeNotifier {
     List<int> bytes,
   ) async {
     try {
-      final path = '$roomCode/$profileId.png';
-      final uri = Uri.parse(
-        '$_baseUrl/storage/v1/object/avatars/${Uri.encodeComponent(roomCode)}'
-        '/${Uri.encodeComponent(profileId)}.png',
+      return await _remote.uploadImage(
+        'avatars',
+        'party/$roomCode/$profileId.png',
+        bytes,
       );
-      final request = await _client.putUrl(uri);
-      request.headers
-        ..set('apikey', _anonKey)
-        ..set(HttpHeaders.authorizationHeader, 'Bearer $_anonKey')
-        ..set('x-upsert', 'true')
-        ..contentType = ContentType('image', 'png');
-      request.add(bytes);
-      final response = await request.close();
-      await response.drain<void>();
-      if (response.statusCode < 200 || response.statusCode >= 300) return null;
-      return '$_baseUrl/storage/v1/object/public/avatars/$path';
     } on Object {
       return null;
     }
   }
 
-  Future<List<dynamic>> _get(String table, Map<String, String> query) async {
-    final uri = _uri(table, query);
-    final request = await _client.getUrl(uri);
-    _headers(request);
-    final response = await request.close().timeout(const Duration(seconds: 15));
-    final text = await response.transform(utf8.decoder).join();
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw _httpError(response.statusCode, text);
+  static String? _rpcFailure(Map<String, dynamic> result) {
+    if (result['ok'] == true) return null;
+    return switch (result['error'] as String? ?? '') {
+      'missing' => 'That room no longer exists. Ask the host for a new code.',
+      'ended' => 'The host ended this party.',
+      'removed' => 'You were removed from this room.',
+      'not_member' => 'Join the room again to keep watching.',
+      'not_host' => 'Only the host can do that.',
+      'host_must_end' => 'A host leaves by ending the room.',
+      'scheduled' => 'This room has not gone live yet.',
+      'bad_episode' => 'Pick an episode inside this season.',
+      'past' => 'Choose a start time in the future.',
+      'no_member' => 'That viewer is no longer in the room.',
+      'self' => 'You cannot remove yourself. End the room instead.',
+      'bad_visibility' => 'Choose Public or Private.',
+      'bad_emoji' => 'That reaction could not be sent.',
+      _ => 'The room did not accept that action. Try again.',
+    };
+  }
+
+  static String cleanRoomCode(String value) {
+    var text = value.trim();
+    final marker = text.lastIndexOf('/');
+    if (marker >= 0 && marker < text.length - 1) {
+      text = text.substring(marker + 1);
     }
-    final decoded = jsonDecode(text);
-    return decoded is List<dynamic> ? decoded : const [];
+    text = text.split('?').first.split('#').first;
+    return text.toLowerCase().replaceAll(RegExp(r'[^a-z0-9-]'), '');
   }
 
-  Future<void> _post(
-    String table,
-    Object body, {
-    Map<String, String>? query,
-    String? prefer,
-  }) async {
-    final request = await _client.postUrl(_uri(table, query));
-    _headers(request, prefer: prefer);
-    request.write(jsonEncode(body));
-    final response = await request.close().timeout(const Duration(seconds: 15));
-    final text = await response.transform(utf8.decoder).join();
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw _httpError(response.statusCode, text);
-    }
+  static String inviteLink(String code) =>
+      'animewatcher://party/${code.toUpperCase()}';
+
+  static String _newCode() {
+    const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+    final random = Random.secure();
+    return List.generate(
+      6,
+      (_) => alphabet[random.nextInt(alphabet.length)],
+    ).join();
   }
 
-  Future<void> _delete(String table, String query) async {
-    final request = await _client.deleteUrl(
-      Uri.parse('$_baseUrl/rest/v1/$table?$query'),
-    );
-    _headers(request);
-    final response = await request.close().timeout(const Duration(seconds: 12));
-    await response.drain<void>();
-  }
+  static DateTime _parseDate(Object? value) =>
+      _parseDateOrNull(value) ?? DateTime.now();
 
-  void _headers(HttpClientRequest request, {String? prefer}) {
-    request.headers
-      ..set('apikey', _anonKey)
-      ..set(HttpHeaders.authorizationHeader, 'Bearer $_anonKey')
-      ..set(HttpHeaders.acceptHeader, 'application/json')
-      ..contentType = ContentType.json;
-    if (prefer != null) request.headers.set('Prefer', prefer);
-  }
-
-  Uri _uri(String table, [Map<String, String>? query]) {
-    final uri = Uri.parse('$_baseUrl/rest/v1/$table');
-    return query == null ? uri : uri.replace(queryParameters: query);
-  }
-
-  final HttpClient _client = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 12);
-
-  static String _cleanUrl(String value) {
-    var url = value.trim();
-    while (url.endsWith('/')) {
-      url = url.substring(0, url.length - 1);
-    }
-    return url;
-  }
-
-  static String _cleanRoom(String value) =>
-      value.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9-]'), '');
-
-  static bool _seenRecently(Object? value, DateTime now) {
-    final seen = _parseDate(value);
-    return now.difference(seen) < const Duration(seconds: 45);
-  }
-
-  static DateTime _parseDate(Object? value) {
-    if (value is String) {
-      return DateTime.tryParse(value)?.toLocal() ?? DateTime.now();
-    }
-    return DateTime.now();
+  static DateTime? _parseDateOrNull(Object? value) {
+    if (value is String) return DateTime.tryParse(value)?.toLocal();
+    return null;
   }
 
   static int _asInt(Object? value) => switch (value) {
@@ -371,31 +1217,35 @@ class WatchPartyService extends ChangeNotifier {
     _ => 0,
   };
 
-  static Exception _httpError(int status, String body) {
-    final hint = switch (status) {
-      401 || 403 =>
-        'Supabase rejected the key. Check the anon key and the table policies.',
-      404 => 'The party tables are missing. Run the setup SQL in Supabase.',
-      _ => '',
-    };
-    final detail = body.trim();
-    final short = detail.length > 160 ? '${detail.substring(0, 160)}…' : detail;
-    return Exception(
-      'Supabase HTTP $status${hint.isEmpty ? '' : ' · $hint'}'
-      '${short.isEmpty ? '' : ' · $short'}',
-    );
-  }
-
-  static String _friendly(Object error) =>
-      error.toString().replaceFirst('Exception: ', '');
-
-  @override
-  void dispose() {
-    _poll?.cancel();
-    _heartbeat?.cancel();
-    _client.close(force: true);
-    super.dispose();
+  /// Turns a backend failure into a sentence for the party pages.
+  static String friendlyError(Object error) {
+    final text = error
+        .toString()
+        .replaceFirst('SupabaseException: ', '')
+        .trim();
+    final lower = text.toLowerCase();
+    if (lower.contains('latest setup') ||
+        lower.contains('pgrst202') ||
+        lower.contains('pgrst204') ||
+        lower.contains('42883') ||
+        lower.contains('42703') ||
+        lower.contains('could not find the function') ||
+        lower.contains('not set up yet')) {
+      return 'Watch party needs its latest database setup. Run '
+          'supabase/watch_party_rooms.sql in Supabase, then try again.';
+    }
+    if (lower.contains('socketexception') ||
+        lower.contains('timeoutexception') ||
+        lower.contains('failed host lookup')) {
+      return 'Could not reach the watch party server. Check your connection '
+          'and try again.';
+    }
+    if (error is! SupabaseException || text.isEmpty) {
+      return 'Something went wrong with the watch party. Try again.';
+    }
+    return text;
   }
 }
 
+/// The one service the pages talk to.
 final watchPartyService = WatchPartyService.instance;

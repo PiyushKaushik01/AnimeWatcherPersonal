@@ -1,16 +1,16 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:provider/provider.dart';
 
 import '../models/profile.dart';
 import '../services/profile_store.dart';
 import '../services/watch_party_service.dart';
-import '../state/app_preferences.dart';
 import '../theme/app_theme.dart';
-import '../widgets/profile_avatar.dart';
+import '../widgets/party_create_sheet.dart';
+import '../widgets/party_ui.dart';
 
 class WatchPartyPage extends StatefulWidget {
   const WatchPartyPage({super.key});
@@ -20,832 +20,1245 @@ class WatchPartyPage extends StatefulWidget {
 }
 
 class _WatchPartyPageState extends State<WatchPartyPage> {
-  final _room = TextEditingController();
-  final _message = TextEditingController();
-  final _chatScroll = ScrollController();
-  bool _sending = false;
-  String? _joinError;
-  int _lastMessageCount = 0;
+  static const _tabs = ['Live', 'Ended', 'My rooms'];
+
+  int _tab = 0;
+  bool _busy = false;
+  String? _actionError;
+  PartyLobby? _lobby;
+  bool _loading = true;
+  bool _loadingLobby = false;
+  String? _loadError;
+  String _lastEnded = '';
+  Timer? _refreshTimer;
+  Timer? _tickTimer;
 
   @override
   void initState() {
     super.initState();
-    watchPartyService.addListener(_onPartyChanged);
-    final prefs = context.read<AppPreferences>();
-    if (prefs.supabaseUrl.isNotEmpty && prefs.supabaseAnonKey.isNotEmpty) {
-      watchPartyService.configure(
-        url: prefs.supabaseUrl,
-        key: prefs.supabaseAnonKey,
-      );
-    }
+    final party = watchPartyService;
+    _lastEnded = party.endedRoom.isNotEmpty
+        ? party.endedRoom
+        : party.removedRoom;
+    party.addListener(_onPartyChanged);
+    unawaited(_loadLobby());
+    _refreshTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => unawaited(_loadLobby()),
+    );
+    _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
   void dispose() {
     watchPartyService.removeListener(_onPartyChanged);
-    _room.dispose();
-    _message.dispose();
-    _chatScroll.dispose();
+    _refreshTimer?.cancel();
+    _tickTimer?.cancel();
     super.dispose();
   }
 
   void _onPartyChanged() {
     if (!mounted) return;
-    final count = watchPartyService.messages.length;
-    if (count != _lastMessageCount) {
-      _lastMessageCount = count;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_chatScroll.hasClients) return;
-        _chatScroll.animateTo(
-          _chatScroll.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
-        );
-      });
+    final party = watchPartyService;
+    final ended = party.endedRoom;
+    if (ended.isNotEmpty && ended != _lastEnded) {
+      _lastEnded = ended;
+      unawaited(_loadLobby());
+    }
+    final removed = party.removedRoom;
+    if (removed.isNotEmpty && removed != _lastEnded) {
+      _lastEnded = removed;
+      unawaited(_loadLobby());
     }
     setState(() {});
   }
 
-  Future<void> _join() async {
+  Future<void> _loadLobby() async {
     final profile = ProfileStore.instance.active;
-    if (profile == null) return;
-    setState(() => _joinError = null);
+    if (profile == null || !watchPartyService.configured) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _lobby = null;
+        });
+      }
+      return;
+    }
+    if (_loadingLobby) return;
+    _loadingLobby = true;
+    try {
+      final lobby = await watchPartyService.fetchLobby(profile: profile);
+      if (!mounted) return;
+      setState(() {
+        _lobby = lobby;
+        _loading = false;
+        _loadError = null;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = WatchPartyService.friendlyError(error);
+      });
+    } finally {
+      _loadingLobby = false;
+    }
+  }
+
+  Future<void> _join(String raw) async {
+    if (_busy) return;
+    final code = WatchPartyService.cleanRoomCode(raw);
+    if (code.length < 3) {
+      setState(() => _actionError = 'Enter the room code your friend shared.');
+      return;
+    }
+    final profile = ProfileStore.instance.active;
+    if (profile == null) {
+      setState(
+        () => _actionError =
+            'Create a profile in Settings before joining a room.',
+      );
+      return;
+    }
+    final party = watchPartyService;
+    if (party.joined && party.isHost && party.room != code) {
+      setState(
+        () =>
+            _actionError = 'End your current room before joining another one.',
+      );
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _actionError = null;
+    });
     final avatarBytes = await ProfileStore.instance.avatarBytes(profile);
     if (!mounted) return;
     final error = await watchPartyService.join(
-      room: _room.text,
+      room: code,
       profile: profile,
       avatarBytes: avatarBytes,
     );
     if (!mounted) return;
-    setState(() => _joinError = error);
+    setState(() => _busy = false);
+    if (error != null) {
+      setState(() => _actionError = error);
+      return;
+    }
+    context.go('/party/room/${watchPartyService.room}');
   }
 
-  Future<void> _createRoom() async {
-    const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
-    final random = Random.secure();
-    final code = List.generate(
-      6,
-      (_) => alphabet[random.nextInt(alphabet.length)],
-    ).join();
-    _room.text = code;
-    await _join();
-  }
-
-  Future<void> _send() async {
-    final text = _message.text.trim();
-    if (text.isEmpty || _sending) return;
-    setState(() => _sending = true);
-    final error = await watchPartyService.send(text);
+  Future<void> _create() async {
+    if (_busy) return;
+    final profile = ProfileStore.instance.active;
+    if (profile == null) {
+      setState(
+        () => _actionError = 'Create a profile in Settings before hosting.',
+      );
+      return;
+    }
+    final setup = await showPartyCreateSheet(context);
+    if (setup == null || !mounted) return;
+    setState(() {
+      _busy = true;
+      _actionError = null;
+    });
+    final avatarBytes = await ProfileStore.instance.avatarBytes(profile);
     if (!mounted) return;
-    setState(() => _sending = false);
-    if (error == null) _message.clear();
+    final error = await watchPartyService.createRoom(
+      profile: profile,
+      media: setup.media,
+      name: setup.name,
+      publicRoom: setup.publicRoom,
+      episode: setup.episode,
+      episodeTotal: setup.episodeTotal,
+      startAt: setup.startAt,
+      avatarBytes: avatarBytes,
+    );
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (error != null) {
+      setState(() => _actionError = error);
+      return;
+    }
+    final code = watchPartyService.room;
+    await Clipboard.setData(ClipboardData(text: partyInviteLink(code)));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Room created. Invite link copied · code ${partyCode(code)}',
+        ),
+        duration: const Duration(seconds: 3),
+      ),
+    );
+    unawaited(_loadLobby());
+    if (!mounted) return;
+    context.go('/party/room/$code');
+  }
+
+  Future<void> _showJoinDialog() async {
+    final code = await showDialog<String>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.66),
+      builder: (_) => const _JoinCodeDialog(),
+    );
+    if (code == null || !mounted) return;
+    await _join(code);
+  }
+
+  Future<void> _leaveActive() async {
+    final party = watchPartyService;
+    final info = party.info;
+    if (info == null) return;
+    setState(() {
+      _busy = true;
+      _actionError = null;
+    });
+    if (party.isHost) {
+      final confirmed = await _confirmEnd(context, info.name);
+      if (!mounted) return;
+      if (!confirmed) {
+        setState(() => _busy = false);
+        return;
+      }
+      final error = await party.endRoom();
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _actionError = error;
+      });
+    } else {
+      await party.leave();
+      if (!mounted) return;
+      setState(() => _busy = false);
+    }
+    unawaited(_loadLobby());
+  }
+
+  Future<void> _openRoom(PartyRoom room) async {
+    if (room.isEnded) return;
+    final party = watchPartyService;
+    if (party.joined && party.room == room.code) {
+      context.go('/party/room/${room.code}');
+      return;
+    }
+    if (party.joined && party.isHost) {
+      setState(
+        () =>
+            _actionError = 'End your current room before joining another one.',
+      );
+      return;
+    }
+    await _join(room.code);
+  }
+
+  List<PartyRoom> get _shown {
+    final lobby = _lobby;
+    if (lobby == null) return const [];
+    return switch (_tab) {
+      0 => lobby.publicLive,
+      1 => lobby.publicEnded,
+      _ => lobby.mine,
+    };
   }
 
   @override
   Widget build(BuildContext context) {
     final p = context.animePalette;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final party = watchPartyService;
     final profile = ProfileStore.instance.active;
+    final lobby = _lobby;
+    final counts = [
+      lobby?.publicLive.length ?? 0,
+      lobby?.publicEnded.length ?? 0,
+      lobby?.mine.length ?? 0,
+    ];
+    final shown = _shown;
+    final actionError = _actionError;
+    // The load-failure card already explains an unreachable setup; don't
+    // repeat the same sentence in a banner above it.
+    final showActionBanner =
+        actionError != null && !(lobby == null && _loadError == actionError);
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(53, 50, 53, 72),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1280),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Watch party',
-                        style: TextStyle(
-                          color: isDark ? const Color(0xFFFAFAFA) : p.text,
-                          fontSize: 52,
-                          height: 1.05,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -2.1,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final side = constraints.maxWidth > 1360
+            ? (constraints.maxWidth - 1280) / 2
+            : 36.0;
+        return CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(side, 36, side, 64),
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: _header(p, profile: profile, lobby: lobby),
+                  ),
+                  if (!party.configured)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 22),
+                        child: PartyNotice(
+                          icon: Icons.cloud_off_outlined,
+                          title: 'Watch party is unavailable',
+                          body:
+                              'This build could not reach its backend. Check '
+                              'your internet connection, then reopen this page.',
+                          actionLabel: 'Back home',
+                          onAction: () => context.go('/'),
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'A room shows who is here and a live chat. Messages '
-                        'disappear 24 hours after they are sent.',
-                        style: TextStyle(
-                          color: p.textSecondary,
-                          fontSize: 13.5,
-                          height: 1.5,
+                    )
+                  else if (profile == null)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 22),
+                        child: PartyNotice(
+                          icon: Icons.person_outline_rounded,
+                          title: 'Create a profile first',
+                          body:
+                              'A room shows your profile name and picture. '
+                              'Create or pick a profile in Settings, then come '
+                              'back to join a party.',
+                          actionLabel: 'Open Settings',
+                          onAction: () => context.go('/settings'),
                         ),
                       ),
+                    )
+                  else ...[
+                    if (party.joined && party.info != null)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 20),
+                          child: _ResumeCard(
+                            palette: p,
+                            room: party.info!,
+                            isHost: party.isHost,
+                            viewers:
+                                lobby?.viewersOf(party.room) ??
+                                max(party.onlineCount, 1),
+                            busy: _busy,
+                            onEnter: () =>
+                                context.go('/party/room/${party.room}'),
+                            onLeave: _leaveActive,
+                          ),
+                        ),
+                      ),
+                    if ((_lastEnded.isNotEmpty ||
+                            party.removedRoom.isNotEmpty) &&
+                        !party.joined)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 16),
+                          child: _InfoBanner(
+                            palette: p,
+                            text: party.removedRoom.isNotEmpty
+                                ? 'You were removed from room '
+                                      '${partyCode(party.removedRoom)}.'
+                                : 'Room ${partyCode(_lastEnded)} has ended.',
+                          ),
+                        ),
+                      ),
+                    if (showActionBanner)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 16),
+                          child: _ErrorBanner(
+                            palette: p,
+                            text: actionError,
+                            onDismiss: () =>
+                                setState(() => _actionError = null),
+                          ),
+                        ),
+                      ),
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 24),
+                        child: _tabsRow(p, counts),
+                      ),
+                    ),
+                    if (_loadError != null && lobby == null)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 16),
+                          child: PartyNotice(
+                            icon: Icons.cloud_off_outlined,
+                            title: 'Could not load watch parties',
+                            body: _loadError!,
+                            danger: true,
+                            actionLabel: 'Try again',
+                            onAction: () => unawaited(_loadLobby()),
+                          ),
+                        ),
+                      )
+                    else if (_loading && lobby == null)
+                      _skeletonGrid(p)
+                    else if (_loadError != null && lobby != null)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 14),
+                          child: _ErrorBanner(
+                            palette: p,
+                            text: _loadError!,
+                            onRetry: () => unawaited(_loadLobby()),
+                          ),
+                        ),
+                      )
+                    else if (shown.isEmpty)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 16),
+                          child: _emptyState(p),
+                        ),
+                      )
+                    else ...[
+                      const SliverToBoxAdapter(child: SizedBox(height: 14)),
+                      _roomGrid(p, lobby!, shown),
                     ],
-                  ),
-                ),
-                if (party.joined)
-                  _Pill(
-                    palette: p,
-                    color: const Color(0xFF6EE7A8),
-                    label: 'ROOM ${party.room.toUpperCase()}',
-                  ),
-              ],
-            ),
-            const SizedBox(height: 28),
-            if (!party.configured)
-              _NoticeCard(
-                palette: p,
-                icon: Icons.cloud_off_outlined,
-                title: 'Watch party is not configured',
-                body:
-                    'Add your Supabase project URL and anon key in Settings. '
-                    'The setup SQL is in supabase/watch_party.sql.',
-                actionLabel: 'Open settings',
-                onAction: () => context.go('/settings'),
-              )
-            else if (profile == null)
-              _NoticeCard(
-                palette: p,
-                icon: Icons.person_outline_rounded,
-                title: 'Create a profile first',
-                body:
-                    'A room shows your profile picture and name, so the app '
-                    'needs a profile before you can join one.',
-                actionLabel: 'Create profile',
-                onAction: () => context.go('/'),
-              )
-            else if (!party.joined) ...[
-              _JoinCard(
-                palette: p,
-                controller: _room,
-                profile: profile,
-                joining: party.joining,
-                error: _joinError,
-                onJoin: _join,
-                onCreate: _createRoom,
+                  ],
+                ],
               ),
-            ] else
-              Row(
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _header(
+    AnimePalette p, {
+    required AppProfile? profile,
+    required PartyLobby? lobby,
+  }) {
+    final party = watchPartyService;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final canAct = profile != null && party.configured;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(
-                    width: 300,
-                    child: _MembersPanel(palette: p, party: party),
+                  Text(
+                    'Watch party',
+                    style: TextStyle(
+                      color: isDark ? const Color(0xFFFAFAFA) : p.text,
+                      fontSize: 34,
+                      height: 1.05,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1.2,
+                    ),
                   ),
-                  const SizedBox(width: 20),
-                  Expanded(
-                    child: _ChatPanel(
-                      palette: p,
-                      party: party,
-                      message: _message,
-                      scroll: _chatScroll,
-                      sending: _sending,
-                      onSend: _send,
+                  const SizedBox(height: 6),
+                  Text(
+                    'Watch the same anime together: the host controls '
+                    'playback, everyone follows and chats.',
+                    style: TextStyle(
+                      color: p.textSecondary,
+                      fontSize: 13,
+                      height: 1.5,
                     ),
                   ),
                 ],
               ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _JoinCard extends StatelessWidget {
-  const _JoinCard({
-    required this.palette,
-    required this.controller,
-    required this.profile,
-    required this.joining,
-    required this.error,
-    required this.onJoin,
-    required this.onCreate,
-  });
-
-  final AnimePalette palette;
-  final TextEditingController controller;
-  final AppProfile profile;
-  final bool joining;
-  final String? error;
-  final VoidCallback onJoin;
-  final VoidCallback onCreate;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.fromLTRB(26, 24, 26, 26),
-    decoration: BoxDecoration(
-      color: palette.glass,
-      border: Border.all(color: palette.glassBorder),
-      borderRadius: BorderRadius.circular(18),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            ProfileAvatar(profile: profile, size: 42, palette: palette),
-            const SizedBox(width: 14),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  profile.name,
-                  style: TextStyle(
-                    color: palette.text,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  profile.label,
-                  style: TextStyle(color: palette.textMuted, fontSize: 11.5),
-                ),
-              ],
             ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        Text(
-          'Room code',
-          style: TextStyle(
-            color: palette.textMuted,
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.6,
-          ),
-        ),
-        const SizedBox(height: 8),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: controller,
-                  textCapitalization: TextCapitalization.none,
-                  decoration: const InputDecoration(
-                    hintText: 'six letters, e.g. k3m9xp',
-                  ),
-                  onSubmitted: (_) => onJoin(),
-                ),
-              ),
-              const SizedBox(width: 10),
-              FilledButton.icon(
-                onPressed: joining ? null : onJoin,
-                icon: joining
-                    ? const SizedBox(
-                        width: 15,
-                        height: 15,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.login_rounded, size: 17),
-                label: Text(joining ? 'Joining…' : 'Join room'),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          'Share the code with a friend. Everyone who enters it sees the same '
-          'room. There is no playback sync.',
-          style: TextStyle(
-            color: palette.textMuted,
-            fontSize: 11.5,
-            height: 1.5,
-          ),
-        ),
-        if (error != null) ...[
-          const SizedBox(height: 14),
-          Text(
-            error!,
-            style: TextStyle(color: palette.danger, fontSize: 12, height: 1.5),
-          ),
-        ],
-        const SizedBox(height: 18),
-        OutlinedButton.icon(
-          onPressed: joining ? null : onCreate,
-          icon: const Icon(Icons.add_rounded, size: 18),
-          label: const Text('Create a new room'),
-        ),
-      ],
-    ),
-  );
-}
-
-class _MembersPanel extends StatelessWidget {
-  const _MembersPanel({required this.palette, required this.party});
-
-  final AnimePalette palette;
-  final WatchPartyService party;
-
-  @override
-  Widget build(BuildContext context) {
-    final members = party.members;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
-      decoration: BoxDecoration(
-        color: palette.glass,
-        border: Border.all(color: palette.glassBorder),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.groups_outlined, size: 17, color: palette.accent),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'In this room · ${members.length}',
-                  style: TextStyle(
-                    color: palette.text,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          for (final member in members) ...[
-            _MemberRow(palette: palette, member: member),
-            const SizedBox(height: 10),
-          ],
-          const Divider(height: 22),
-          _MemberAction(
-            palette: palette,
-            label: 'Copy room code',
-            icon: Icons.copy_rounded,
-            onTap: () {
-              Clipboard.setData(ClipboardData(text: party.room));
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Room code ${party.room} copied.')),
-              );
-            },
-          ),
-          _MemberAction(
-            palette: palette,
-            label: 'Leave room',
-            icon: Icons.logout_rounded,
-            danger: true,
-            onTap: party.leave,
-          ),
-          if (party.error != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              party.error!,
-              style: TextStyle(
-                color: palette.danger,
-                fontSize: 11,
-                height: 1.45,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _MemberRow extends StatelessWidget {
-  const _MemberRow({required this.palette, required this.member});
-
-  final AnimePalette palette;
-  final PartyMember member;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      _RemoteAvatar(
-        palette: palette,
-        name: member.name,
-        url: member.avatarUrl,
-        size: 32,
-        ring: member.isSelf,
-      ),
-      const SizedBox(width: 10),
-      Expanded(
-        child: Text(
-          member.name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: palette.text,
-            fontSize: 12.5,
-            fontWeight: member.isSelf ? FontWeight.w700 : FontWeight.w500,
-          ),
-        ),
-      ),
-      if (member.isSelf)
-        Text(
-          'YOU',
-          style: TextStyle(
-            color: palette.accent,
-            fontSize: 8.5,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1,
-          ),
-        ),
-    ],
-  );
-}
-
-class _MemberAction extends StatelessWidget {
-  const _MemberAction({
-    required this.palette,
-    required this.label,
-    required this.icon,
-    required this.onTap,
-    this.danger = false,
-  });
-
-  final AnimePalette palette;
-  final String label;
-  final IconData icon;
-  final VoidCallback onTap;
-  final bool danger;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.transparent,
-    borderRadius: BorderRadius.circular(9),
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(9),
-      hoverColor: palette.accentSoft,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
-        child: Row(
-          children: [
-            Icon(
-              icon,
-              size: 16,
-              color: danger ? palette.danger : palette.textMuted,
+            const SizedBox(width: 16),
+            OutlinedButton.icon(
+              onPressed: canAct && !_busy ? _showJoinDialog : null,
+              icon: const Icon(Icons.tag_rounded, size: 17),
+              label: const Text('Join with code'),
             ),
             const SizedBox(width: 10),
+            FilledButton.icon(
+              onPressed: canAct && !_busy ? _create : null,
+              icon: _busy
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.add_rounded, size: 18),
+              label: const Text('Create room'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _tabsRow(AnimePalette p, List<int> counts) {
+    return Wrap(
+      spacing: 12,
+      runSpacing: 10,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        PartySegmented<int>(
+          value: _tab,
+          onChanged: (value) => setState(() => _tab = value),
+          segments: [
+            for (var index = 0; index < _tabs.length; index++)
+              PartySegment(
+                value: index,
+                label: _tabs[index],
+                count: counts[index],
+              ),
+          ],
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 5,
+              height: 5,
+              decoration: BoxDecoration(
+                color: _loadError == null ? const Color(0xFF6EE7A8) : p.danger,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 6),
             Text(
-              label,
-              style: TextStyle(
-                color: danger ? palette.danger : palette.textSecondary,
-                fontSize: 12,
+              _loadError == null ? 'Live updates on' : 'Refresh paused',
+              style: TextStyle(color: p.textMuted, fontSize: 11.5),
+            ),
+            const SizedBox(width: 4),
+            IconButton(
+              onPressed: _loadingLobby ? null : () => unawaited(_loadLobby()),
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              tooltip: 'Refresh rooms',
+              style: IconButton.styleFrom(
+                foregroundColor: p.textMuted,
+                minimumSize: const Size(28, 28),
+                padding: EdgeInsets.zero,
               ),
             ),
           ],
         ),
-      ),
-    ),
-  );
-}
-
-class _ChatPanel extends StatelessWidget {
-  const _ChatPanel({
-    required this.palette,
-    required this.party,
-    required this.message,
-    required this.scroll,
-    required this.sending,
-    required this.onSend,
-  });
-
-  final AnimePalette palette;
-  final WatchPartyService party;
-  final TextEditingController message;
-  final ScrollController scroll;
-  final bool sending;
-  final VoidCallback onSend;
-
-  @override
-  Widget build(BuildContext context) {
-    final messages = party.messages;
-    return Container(
-      height: 560,
-      decoration: BoxDecoration(
-        color: palette.glass,
-        border: Border.all(color: palette.glassBorder),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-            child: Row(
-              children: [
-                Icon(Icons.forum_outlined, size: 17, color: palette.accent),
-                const SizedBox(width: 8),
-                Text(
-                  'Live chat',
-                  style: TextStyle(
-                    color: palette.text,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  'kept for 24 h',
-                  style: TextStyle(color: palette.textMuted, fontSize: 10.5),
-                ),
-              ],
-            ),
-          ),
-          Divider(height: 1, color: palette.border),
-          Expanded(
-            child: messages.isEmpty
-                ? Center(
-                    child: Text(
-                      'No messages yet. Say hello.',
-                      style: TextStyle(
-                        color: palette.textMuted,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  )
-                : ListView.builder(
-                    controller: scroll,
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-                    itemCount: messages.length,
-                    itemBuilder: (context, index) => Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: _Bubble(
-                        palette: palette,
-                        message: messages[index],
-                      ),
-                    ),
-                  ),
-          ),
-          Divider(height: 1, color: palette.border),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 14, 14),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: message,
-                    maxLength: 1000,
-                    minLines: 1,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      hintText: 'Write a message…',
-                      counterText: '',
-                    ),
-                    onSubmitted: (_) => onSend(),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                FilledButton(
-                  onPressed: sending ? null : onSend,
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 15,
-                    ),
-                  ),
-                  child: sending
-                      ? const SizedBox(
-                          width: 15,
-                          height: 15,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.send_rounded, size: 17),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      ],
     );
+  }
+
+  Widget _emptyState(AnimePalette p) {
+    switch (_tab) {
+      case 0:
+        return PartyEmptyState(
+          icon: Icons.live_tv_outlined,
+          title: 'No public rooms are live right now',
+          body:
+              'Create a room and choose Public to list it here, or join a '
+              'private room with its code.',
+          actionLabel: 'Create room',
+          onAction: _create,
+        );
+      case 1:
+        return const PartyEmptyState(
+          icon: Icons.event_busy_outlined,
+          title: 'No ended public rooms',
+          body:
+              'When a public host ends a room it stays here for 7 days, then '
+              'it is cleaned up automatically.',
+        );
+      default:
+        return PartyEmptyState(
+          icon: Icons.bookmark_border_rounded,
+          title: 'You have not joined a room yet',
+          body:
+              'Rooms you host or join show up here, including ones that have '
+              'ended.',
+          actionLabel: 'Join with code',
+          onAction: _showJoinDialog,
+        );
+    }
+  }
+
+  Widget _skeletonGrid(AnimePalette p) => SliverLayoutBuilder(
+    builder: (context, constraints) {
+      final layout = _gridLayout(constraints.crossAxisExtent);
+      return SliverGrid(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: layout.columns,
+          crossAxisSpacing: 14,
+          mainAxisSpacing: 14,
+          mainAxisExtent: layout.extent,
+        ),
+        delegate: SliverChildBuilderDelegate(
+          (context, index) => _SkeletonCard(palette: p),
+          childCount: layout.columns * 2,
+        ),
+      );
+    },
+  );
+
+  Widget _roomGrid(AnimePalette p, PartyLobby lobby, List<PartyRoom> rooms) =>
+      SliverLayoutBuilder(
+        builder: (context, constraints) {
+          final layout = _gridLayout(constraints.crossAxisExtent);
+          return SliverGrid(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: layout.columns,
+              crossAxisSpacing: 14,
+              mainAxisSpacing: 14,
+              mainAxisExtent: layout.extent,
+            ),
+            delegate: SliverChildBuilderDelegate((context, index) {
+              final room = rooms[index];
+              return _RoomCard(
+                palette: p,
+                room: room,
+                viewers: lobby.viewersOf(room.code),
+                now: DateTime.now(),
+                busy: _busy,
+                onTap: room.isEnded ? null : () => _openRoom(room),
+              );
+            }, childCount: rooms.length),
+          );
+        },
+      );
+
+  _GridLayout _gridLayout(double width) {
+    final columns = width >= 1120
+        ? 4
+        : width >= 820
+        ? 3
+        : width >= 540
+        ? 2
+        : 1;
+    const spacing = 14.0;
+    final cardWidth = (width - spacing * (columns - 1)) / columns;
+    final coverHeight = cardWidth * 9 / 16;
+    return _GridLayout(columns, coverHeight + 118);
   }
 }
 
-class _Bubble extends StatelessWidget {
-  const _Bubble({required this.palette, required this.message});
+class _GridLayout {
+  const _GridLayout(this.columns, this.extent);
+
+  final int columns;
+  final double extent;
+}
+
+class _RoomCard extends StatelessWidget {
+  const _RoomCard({
+    required this.palette,
+    required this.room,
+    required this.viewers,
+    required this.now,
+    required this.busy,
+    required this.onTap,
+  });
 
   final AnimePalette palette;
-  final PartyMessage message;
+  final PartyRoom room;
+  final int viewers;
+  final DateTime now;
+  final bool busy;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final mine = message.isSelf;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (!mine) ...[
-          _RemoteAvatar(
-            palette: palette,
-            name: message.name,
-            url: message.avatarUrl,
-            size: 28,
+    final p = palette;
+    return Material(
+      color: p.surface1,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: busy ? null : onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: p.border),
           ),
-          const SizedBox(width: 9),
-        ],
-        Flexible(
+          clipBehavior: Clip.antiAlias,
           child: Column(
-            crossAxisAlignment: mine
-                ? CrossAxisAlignment.end
-                : CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                mine ? 'You' : message.name,
-                style: TextStyle(
-                  color: palette.textMuted,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Container(
-                padding: const EdgeInsets.fromLTRB(13, 9, 13, 10),
-                decoration: BoxDecoration(
-                  color: mine ? palette.accentSoft : palette.surface2,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: mine
-                        ? palette.accent.withValues(alpha: 0.35)
-                        : palette.border,
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              AspectRatio(
+                aspectRatio: 16 / 9,
+                child: Stack(
+                  fit: StackFit.expand,
                   children: [
-                    Text(
-                      message.body,
-                      style: TextStyle(
-                        color: palette.text,
-                        fontSize: 12.5,
-                        height: 1.45,
+                    if (room.coverUrl.isEmpty)
+                      ColoredBox(color: p.surface3)
+                    else
+                      Image.network(
+                        room.coverUrl,
+                        fit: BoxFit.cover,
+                        opacity: room.isEnded
+                            ? const AlwaysStoppedAnimation(0.55)
+                            : null,
+                        errorBuilder: (_, _, _) =>
+                            ColoredBox(color: p.surface3),
+                      ),
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Color(0x66000000),
+                            Color(0x00000000),
+                            Color(0x55000000),
+                          ],
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _time(message.createdAt),
-                      style: TextStyle(color: palette.textMuted, fontSize: 9),
+                    Positioned(
+                      left: 10,
+                      top: 10,
+                      child: PartyStatusBadge(
+                        room: room,
+                        now: now,
+                        compact: true,
+                      ),
+                    ),
+                    if (!room.publicRoom)
+                      Positioned(
+                        right: 10,
+                        top: 10,
+                        child: PartyTag(
+                          text: 'Private',
+                          tone: p.star,
+                          compact: true,
+                        ),
+                      ),
+                    Positioned(
+                      left: 10,
+                      right: 10,
+                      bottom: 8,
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.visibility_outlined,
+                            size: 13,
+                            color: Colors.white.withValues(alpha: 0.86),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            '$viewers ${room.isEnded ? 'joined' : 'watching'}',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.9),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const Spacer(),
+                          if (room.isScheduled && room.startAt != null)
+                            Text(
+                              partyStartLabel(room.startAt!),
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.86),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
-        ),
-        if (mine) const SizedBox(width: 30),
-      ],
-    );
-  }
-
-  static String _time(DateTime value) =>
-      '${value.hour.toString().padLeft(2, '0')}:'
-      '${value.minute.toString().padLeft(2, '0')}';
-}
-
-class _RemoteAvatar extends StatelessWidget {
-  const _RemoteAvatar({
-    required this.palette,
-    required this.name,
-    required this.url,
-    required this.size,
-    this.ring = false,
-  });
-
-  final AnimePalette palette;
-  final String name;
-  final String url;
-  final double size;
-  final bool ring;
-
-  @override
-  Widget build(BuildContext context) {
-    final initial = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: palette.accentSoft,
-        border: Border.all(color: ring ? palette.accent : palette.borderStrong),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: url.isEmpty
-          ? Center(
-              child: Text(
-                initial,
-                style: TextStyle(
-                  color: palette.accent,
-                  fontSize: size * 0.4,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            )
-          : Image.network(
-              url,
-              width: size,
-              height: size,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => Center(
-                child: Text(
-                  initial,
-                  style: TextStyle(
-                    color: palette.accent,
-                    fontSize: size * 0.4,
-                    fontWeight: FontWeight.w700,
+              SizedBox(
+                height: 118,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(13, 11, 12, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              room.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: room.isEnded ? p.textSecondary : p.text,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Icon(
+                            room.isEnded
+                                ? Icons.lock_clock_outlined
+                                : Icons.arrow_forward_rounded,
+                            size: 16,
+                            color: room.isEnded ? p.textMuted : p.accent,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${room.animeTitle} · Episode ${room.episode}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                      if (room.episodeTotal != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          'Episode ${room.episode} of ${room.episodeTotal}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: p.textMuted, fontSize: 11),
+                        ),
+                      ],
+                      const Spacer(),
+                      Row(
+                        children: [
+                          PartyAvatar(name: room.hostName, size: 18),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              room.isEnded
+                                  ? 'Hosted by ${room.hostName}'
+                                  : 'Host · ${room.hostName}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: p.textMuted,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          if (room.isScheduled && room.startAt != null)
+                            Icon(
+                              Icons.schedule_rounded,
+                              size: 14,
+                              color: p.star,
+                            ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ),
-            ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
 
-class _NoticeCard extends StatelessWidget {
-  const _NoticeCard({
+class _SkeletonCard extends StatelessWidget {
+  const _SkeletonCard({required this.palette});
+
+  final AnimePalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    Widget bar(double width, double height) => Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: p.surface3,
+        borderRadius: BorderRadius.circular(4),
+      ),
+    );
+    return Container(
+      decoration: BoxDecoration(
+        color: p.surface1,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: p.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: ColoredBox(
+              color: p.surface2,
+              child: Center(
+                child: Icon(Icons.movie_outlined, size: 26, color: p.surface3),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(13, 13, 13, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                bar(150, 11),
+                const SizedBox(height: 9),
+                bar(110, 9),
+                const SizedBox(height: 16),
+                bar(90, 8),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ResumeCard extends StatelessWidget {
+  const _ResumeCard({
     required this.palette,
-    required this.icon,
-    required this.title,
-    required this.body,
-    required this.actionLabel,
-    required this.onAction,
+    required this.room,
+    required this.isHost,
+    required this.viewers,
+    required this.busy,
+    required this.onEnter,
+    required this.onLeave,
   });
 
   final AnimePalette palette;
-  final IconData icon;
-  final String title;
-  final String body;
-  final String actionLabel;
-  final VoidCallback onAction;
+  final PartyRoom room;
+  final bool isHost;
+  final int viewers;
+  final bool busy;
+  final VoidCallback onEnter;
+  final VoidCallback onLeave;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return PartyGlassCard(
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(7),
+            child: SizedBox(
+              width: 46,
+              height: 62,
+              child: room.coverUrl.isEmpty
+                  ? ColoredBox(color: p.surface3)
+                  : Image.network(
+                      room.coverUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => ColoredBox(color: p.surface3),
+                    ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        room.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.text,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    PartyStatusBadge(room: room, compact: true),
+                    if (isHost) ...[
+                      const SizedBox(width: 6),
+                      PartyTag(text: 'Host', tone: p.accent, compact: true),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${room.animeTitle} · Episode ${room.episode} · '
+                  '$viewers watching',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.textSecondary, fontSize: 12),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Code ${partyCode(room.code)} · still joined',
+                  style: TextStyle(color: p.textMuted, fontSize: 11.5),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          FilledButton.icon(
+            onPressed: busy ? null : onEnter,
+            icon: const Icon(Icons.play_arrow_rounded, size: 18),
+            label: const Text('Enter room'),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton(
+            onPressed: busy ? null : onLeave,
+            child: Text(isHost ? 'End room' : 'Leave'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoBanner extends StatelessWidget {
+  const _InfoBanner({required this.palette, required this.text});
+
+  final AnimePalette palette;
+  final String text;
 
   @override
   Widget build(BuildContext context) => Container(
     width: double.infinity,
-    padding: const EdgeInsets.fromLTRB(26, 24, 26, 26),
+    padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
     decoration: BoxDecoration(
-      color: palette.glass,
-      border: Border.all(color: palette.glassBorder),
-      borderRadius: BorderRadius.circular(18),
+      color: palette.surface2,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: palette.border),
     ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    child: Row(
       children: [
-        Row(
-          children: [
-            Icon(icon, size: 20, color: palette.accent),
-            const SizedBox(width: 10),
-            Text(
-              title,
-              style: TextStyle(
-                color: palette.text,
-                fontSize: 17,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Text(
-          body,
-          style: TextStyle(
-            color: palette.textSecondary,
-            fontSize: 12.5,
-            height: 1.55,
+        Icon(Icons.info_outline_rounded, size: 17, color: palette.textMuted),
+        const SizedBox(width: 9),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(color: palette.textSecondary, fontSize: 12.5),
           ),
         ),
-        const SizedBox(height: 18),
-        FilledButton(onPressed: onAction, child: Text(actionLabel)),
       ],
     ),
   );
 }
 
-class _Pill extends StatelessWidget {
-  const _Pill({
+class _ErrorBanner extends StatelessWidget {
+  const _ErrorBanner({
     required this.palette,
-    required this.color,
-    required this.label,
+    required this.text,
+    this.onDismiss,
+    this.onRetry,
   });
 
   final AnimePalette palette;
-  final Color color;
-  final String label;
+  final String text;
+  final VoidCallback? onDismiss;
+  final VoidCallback? onRetry;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(99),
-      border: Border.all(color: color.withValues(alpha: 0.4)),
-    ),
-    child: Text(
-      label,
-      style: TextStyle(
-        color: color,
-        fontSize: 9.5,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 1.2,
+  Widget build(BuildContext context) {
+    final p = palette;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+      decoration: BoxDecoration(
+        color: p.danger.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: p.danger.withValues(alpha: 0.24)),
       ),
-    ),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline_rounded, size: 17, color: p.danger),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(color: p.danger, fontSize: 12.5, height: 1.4),
+            ),
+          ),
+          if (onRetry != null)
+            TextButton(
+              onPressed: onRetry,
+              style: TextButton.styleFrom(
+                foregroundColor: p.danger,
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              child: const Text('Try again'),
+            ),
+          if (onDismiss != null)
+            IconButton(
+              onPressed: onDismiss,
+              icon: const Icon(Icons.close_rounded, size: 15),
+              tooltip: 'Dismiss',
+              style: IconButton.styleFrom(
+                foregroundColor: p.danger,
+                minimumSize: const Size(28, 28),
+                padding: EdgeInsets.zero,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _JoinCodeDialog extends StatefulWidget {
+  const _JoinCodeDialog();
+
+  @override
+  State<_JoinCodeDialog> createState() => _JoinCodeDialogState();
+}
+
+class _JoinCodeDialogState extends State<_JoinCodeDialog> {
+  final _code = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final clean = WatchPartyService.cleanRoomCode(_code.text);
+    if (clean.length < 3) {
+      setState(() => _error = 'Enter a room code or paste an invite link.');
+      return;
+    }
+    Navigator.pop(context, clean);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.animePalette;
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.all(24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(26, 22, 26, 22),
+          decoration: BoxDecoration(
+            color: p.surface1,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: p.border),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x99000000),
+                blurRadius: 42,
+                offset: Offset(0, 18),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Join with a code',
+                      style: TextStyle(
+                        color: p.text,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    tooltip: 'Close',
+                    style: IconButton.styleFrom(
+                      foregroundColor: p.textMuted,
+                      backgroundColor: p.surface2,
+                      minimumSize: const Size(32, 32),
+                      padding: EdgeInsets.zero,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Type the code your friend shared, or paste the whole '
+                'animewatcher:// invite link.',
+                style: TextStyle(
+                  color: p.textSecondary,
+                  fontSize: 13,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _code,
+                autofocus: true,
+                maxLength: 120,
+                textInputAction: TextInputAction.go,
+                decoration: const InputDecoration(
+                  hintText: 'k3m9xp or animewatcher://party/K3M9XP',
+                  counterText: '',
+                  prefixIcon: Icon(Icons.tag_rounded, size: 18),
+                ),
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                onSubmitted: (_) => _submit(),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(_error!, style: TextStyle(color: p.danger, fontSize: 12)),
+              ],
+              const SizedBox(height: 18),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  OutlinedButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton.icon(
+                    onPressed: _submit,
+                    icon: const Icon(Icons.login_rounded, size: 17),
+                    label: const Text('Join room'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<bool> _confirmEnd(BuildContext context, String roomName) async {
+  final result = await showDialog<bool>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.66),
+    builder: (dialogContext) {
+      final p = dialogContext.animePalette;
+      return AlertDialog(
+        backgroundColor: p.surface1,
+        title: const Text('End this room?'),
+        content: Text(
+          'Everyone in "$roomName" will be sent back to Watch party, the room '
+          'moves to Ended, and its chat and reactions are deleted right away. '
+          'This cannot be undone.',
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(backgroundColor: p.danger),
+            child: const Text('End room'),
+          ),
+        ],
+      );
+    },
   );
+  return result == true;
 }

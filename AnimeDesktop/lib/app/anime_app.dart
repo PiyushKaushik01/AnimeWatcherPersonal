@@ -107,10 +107,14 @@ class _AnimeAppState extends State<AnimeApp> {
           darkTheme: AppTheme.dark,
           themeMode: preferences.themeMode,
           routerConfig: _router,
-          builder: (context, child) => AppShell(
-            router: _router,
-            bootReady: _ready,
-            child: child ?? const SizedBox.shrink(),
+          // The shell lives above the Navigator, so it needs an Overlay of its
+          // own: tooltips and the profile menu anchor float in it.
+          builder: (context, child) => Overlay.wrap(
+            child: AppShell(
+              router: _router,
+              bootReady: _ready,
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
         ),
       ),

@@ -488,6 +488,90 @@ class AniListService {
     return AnimeMedia.fromJson(media);
   }
 
+  /// The selected anime plus its prequels and sequels, oldest first.
+  ///
+  /// A watch party needs the whole season run so the host can pick the right
+  /// entry and the right episode. AniList exposes that through PREQUEL and
+  /// SEQUEL relations, so this walks the graph breadth-first and stops after
+  /// eight entries. [AnimeSeason.episodeCount] falls back to the next airing
+  /// episode when AniList has not filled in a total yet.
+  Future<List<AnimeSeason>> fetchSeasons(int id) async {
+    final nodes = <int, Map<String, dynamic>>{};
+    final queue = <int>[id];
+    final seen = <int>{};
+
+    while (queue.isNotEmpty && seen.length < 8) {
+      final current = queue.removeAt(0);
+      if (!seen.add(current)) continue;
+      final data = await _request(
+        '''query PartySeasons(\$id: Int!) {
+          Media(id: \$id, type: ANIME) {
+            $_mediaFields
+            nextAiringEpisode { episode }
+            relations {
+              edges {
+                relationType
+                node {
+                  $_mediaFields
+                  nextAiringEpisode { episode }
+                }
+              }
+            }
+          }
+        }''',
+        {'id': current},
+      );
+      final media = data['Media'];
+      if (media is! Map<String, dynamic>) continue;
+      nodes[current] = media;
+
+      final edges = media['relations']?['edges'] as List<dynamic>? ?? const [];
+      for (final raw in edges) {
+        if (raw is! Map<String, dynamic>) continue;
+        final relation = raw['relationType'] as String? ?? '';
+        if (relation != 'PREQUEL' && relation != 'SEQUEL') continue;
+        final node = raw['node'] as Map<String, dynamic>?;
+        final nodeId = node?['id'] as int? ?? 0;
+        if (node == null || nodeId <= 0) continue;
+        nodes.putIfAbsent(nodeId, () => node);
+        if (!seen.contains(nodeId)) queue.add(nodeId);
+      }
+    }
+
+    if (nodes.isEmpty) {
+      throw const AniListException('Anime not found.');
+    }
+
+    const seasonOrder = {'WINTER': 0, 'SPRING': 1, 'SUMMER': 2, 'FALL': 3};
+    final seasons = [
+      for (final node in nodes.values)
+        AnimeSeason(
+          media: AnimeMedia.fromJson(node),
+          episodeCount: _seasonEpisodeCount(node),
+        ),
+    ];
+    seasons.sort((a, b) {
+      final year = (a.media.year ?? 9999).compareTo(b.media.year ?? 9999);
+      if (year != 0) return year;
+      final season = (seasonOrder[a.media.season] ?? 9).compareTo(
+        seasonOrder[b.media.season] ?? 9,
+      );
+      if (season != 0) return season;
+      return a.media.id.compareTo(b.media.id);
+    });
+    return seasons;
+  }
+
+  static int _seasonEpisodeCount(Map<String, dynamic> node) {
+    final episodes = node['episodes'] as int?;
+    if (episodes != null && episodes > 0) return episodes;
+    final next =
+        (node['nextAiringEpisode'] as Map<String, dynamic>?)?['episode']
+            as int?;
+    if (next != null && next > 1) return next - 1;
+    return 1;
+  }
+
   Future<AnimeDetails> fetchMediaDetails(int id) async {
     const query =
         '''
@@ -818,6 +902,16 @@ class AniListException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// One entry in a season run: the anime itself and how many episodes the room
+/// can offer. [episodeCount] is AniList's total, or the episode before the
+/// next airing one when the show is still running.
+class AnimeSeason {
+  const AnimeSeason({required this.media, required this.episodeCount});
+
+  final AnimeMedia media;
+  final int episodeCount;
 }
 
 class _CachedResponse {

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
@@ -510,119 +509,98 @@ class _DetailsHero extends StatelessWidget {
     final width = MediaQuery.sizeOf(context).width;
     final posterWidth = (width * 0.145).clamp(150.0, 218.0).toDouble();
     final gap = (width * 0.032).clamp(24.0, 48.0).toDouble();
-    final heroImage = media.heroImage;
 
     return SizedBox(
       height: _heroHeight(context),
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // Image, blur and both scrims fade out together, so the hero hands
-          // over to the page without the dark band a solid stop leaves behind.
+          // The banner and both scrims fade out together, so the hero hands
+          // over to the page without the dark band a solid stop leaves
+          // behind. ClipRect keeps the artwork inside the hero's bounds.
           Positioned.fill(
-            child: HeroFade(
-              fadeStart: 0.85,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (heroImage.isEmpty)
-                    _heroFallback(palette)
-                  else ...[
-                    // Ambient wash. It is always the wide banner, or the
-                    // poster blurred far past recognition, so a portrait is
-                    // never stretched across a 3:1 band (the old smear).
-                    Positioned.fill(
-                      child: Transform.scale(
-                        scale: 1.14,
-                        child: ImageFiltered(
-                          imageFilter: ui.ImageFilter.blur(
-                            sigmaX: 38,
-                            sigmaY: 38,
-                          ),
-                          child: Image.network(
-                            heroImage,
-                            fit: BoxFit.cover,
-                            filterQuality: FilterQuality.medium,
-                            opacity: const AlwaysStoppedAnimation(0.62),
-                            errorBuilder: (_, _, _) => _heroFallback(palette),
-                          ),
-                        ),
-                      ),
-                    ),
-                    // Only a real banner is drawn sharp. No banner means the
-                    // poster carries the art and this stays an ambient wash.
+            child: ClipRect(
+              child: HeroFade(
+                fadeStart: 0.85,
+                child: Stack(
+                  clipBehavior: Clip.hardEdge,
+                  fit: StackFit.expand,
+                  children: [
+                    // Only a real wide banner fills the hero. Titles without
+                    // one get a quiet accent glow instead of a portrait
+                    // stretched and blurred into a wide band.
                     if (media.bannerImage.isNotEmpty)
-                      Positioned.fill(
-                        child: Image.network(
-                          media.bannerImage,
-                          fit: BoxFit.cover,
-                          alignment: const Alignment(0, -0.45),
-                          filterQuality: FilterQuality.high,
-                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      Image.network(
+                        media.bannerImage,
+                        fit: BoxFit.cover,
+                        alignment: const Alignment(0, -0.45),
+                        filterQuality: FilterQuality.high,
+                        errorBuilder: (_, _, _) => _heroFallback(palette),
+                      )
+                    else
+                      _heroFallback(palette),
+                    IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              (isDark ? Colors.black : const Color(0xFFEAF0FA))
+                                  .withValues(alpha: 0.5),
+                              (isDark ? Colors.black : const Color(0xFFEAF0FA))
+                                  .withValues(alpha: 0.12),
+                              Colors.transparent,
+                              Colors.transparent,
+                              palette.background.withValues(alpha: 0.38),
+                              palette.background.withValues(alpha: 0.82),
+                              palette.background.withValues(alpha: 0.98),
+                              palette.background,
+                              palette.background,
+                            ],
+                            stops: const [
+                              0,
+                              0.1,
+                              0.26,
+                              0.5,
+                              0.66,
+                              0.8,
+                              0.91,
+                              0.99,
+                              1,
+                            ],
+                          ),
                         ),
                       ),
+                    ),
+                    IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                            colors: isDark
+                                ? const [
+                                    Color(0xA6000000),
+                                    Color(0x66000000),
+                                    Color(0x2E000000),
+                                    Color(0x0F000000),
+                                    Colors.transparent,
+                                  ]
+                                : const [
+                                    Color(0x99EAF0FA),
+                                    Color(0x5CEAF0FA),
+                                    Color(0x29EAF0FA),
+                                    Color(0x0DEAF0FA),
+                                    Colors.transparent,
+                                  ],
+                            stops: const [0, 0.24, 0.46, 0.66, 0.86],
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
-                  IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            (isDark ? Colors.black : const Color(0xFFEAF0FA))
-                                .withValues(alpha: 0.5),
-                            (isDark ? Colors.black : const Color(0xFFEAF0FA))
-                                .withValues(alpha: 0.12),
-                            Colors.transparent,
-                            Colors.transparent,
-                            palette.background.withValues(alpha: 0.38),
-                            palette.background.withValues(alpha: 0.82),
-                            palette.background.withValues(alpha: 0.98),
-                            palette.background,
-                            palette.background,
-                          ],
-                          stops: const [
-                            0,
-                            0.1,
-                            0.26,
-                            0.5,
-                            0.66,
-                            0.8,
-                            0.91,
-                            0.99,
-                            1,
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.centerLeft,
-                          end: Alignment.centerRight,
-                          colors: isDark
-                              ? const [
-                                  Color(0xA6000000),
-                                  Color(0x66000000),
-                                  Color(0x2E000000),
-                                  Color(0x0F000000),
-                                  Colors.transparent,
-                                ]
-                              : const [
-                                  Color(0x99EAF0FA),
-                                  Color(0x5CEAF0FA),
-                                  Color(0x29EAF0FA),
-                                  Color(0x0DEAF0FA),
-                                  Colors.transparent,
-                                ],
-                          stops: const [0, 0.24, 0.46, 0.66, 0.86],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),

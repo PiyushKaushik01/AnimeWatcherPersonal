@@ -5,36 +5,39 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/profile.dart';
-import '../services/anilist_auth.dart';
 import '../services/file_dialogs.dart';
-import '../services/list_import.dart';
 import '../services/profile_store.dart';
 import '../state/app_preferences.dart';
 import '../state/user_library.dart';
 import '../theme/app_theme.dart';
+import 'list_import_flow.dart';
+import 'login_sheet.dart';
 import 'profile_avatar.dart';
 
-/// The sidebar identity chip. Signed out it offers a way in; signed in it
-/// shows the profile picture and name and opens the profile menu.
+export 'list_import_flow.dart';
+
+/// The sidebar identity chip. Signed out it is the way in; signed in it shows
+/// the profile picture and name and opens the profile menu.
 class ProfileMenuButton extends StatefulWidget {
   const ProfileMenuButton({
     required this.expanded,
     required this.palette,
+    this.router,
     super.key,
   });
 
   final bool expanded;
   final AnimePalette palette;
 
+  /// The shell sits above the Navigator, so dialogs and menu routes have to be
+  /// opened through the router's navigator instead of this widget's context.
+  final GoRouter? router;
+
   @override
   State<ProfileMenuButton> createState() => _ProfileMenuButtonState();
 }
 
 class _ProfileMenuButtonState extends State<ProfileMenuButton> {
-  Future<void> _run(Future<void> Function() action) async {
-    await action();
-  }
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: ProfileStore.instance,
@@ -44,164 +47,204 @@ class _ProfileMenuButtonState extends State<ProfileMenuButton> {
   Widget _buildChip(BuildContext context) {
     final store = ProfileStore.instance;
     final profile = store.active;
-    final linked = context.watch<AppPreferences>().anilistUser != null;
     final p = widget.palette;
     final expanded = widget.expanded;
+    // Any overlay (dialog, menu route) must be anchored inside the Navigator,
+    // not on the sidebar's own context.
+    final host =
+        widget.router?.routerDelegate.navigatorKey.currentContext ?? context;
+
+    if (profile == null) {
+      return Tooltip(
+        message: 'Log in',
+        waitDuration: const Duration(milliseconds: 500),
+        child: _chip(
+          palette: p,
+          expanded: expanded,
+          onTap: () => showLoginSheet(host),
+          child: Row(
+            mainAxisAlignment: expanded
+                ? MainAxisAlignment.start
+                : MainAxisAlignment.center,
+            children: [
+              const ProfileAvatar(profile: null, size: 30, selected: false),
+              if (expanded) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Log in',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.text,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        'AniList or local',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.textMuted,
+                          fontSize: 9.5,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.login_rounded, size: 14, color: p.textMuted),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
 
     return MenuAnchor(
       style: _menuStyle(p),
       alignmentOffset: const Offset(0, 8),
       menuChildren: [
-        if (profile == null) ...[
+        _item(
+          context,
+          p,
+          icon: Icons.edit_outlined,
+          label: 'Edit profile',
+          onPressed: () => showProfileEditor(host, profile),
+        ),
+        if (store.profiles.length > 1)
           _item(
             context,
             p,
-            icon: Icons.login_rounded,
-            label: 'Sign in with AniList',
-            onPressed: () => _run(() => showAniListLink(context)),
+            icon: Icons.switch_account_outlined,
+            label: 'Switch profile',
+            onPressed: () => showProfileSwitcher(host),
           ),
+        _item(
+          context,
+          p,
+          icon: Icons.upload_file_rounded,
+          label: 'Import list (XML / CSV)',
+          onPressed: () => showImportListFlow(host),
+        ),
+        _item(
+          context,
+          p,
+          icon: Icons.groups_outlined,
+          label: 'Watch party',
+          onPressed: () => widget.router?.go('/party'),
+        ),
+        if (!profile.isAniList)
           _item(
             context,
             p,
-            icon: Icons.person_add_alt_rounded,
-            label: 'Create local profile',
-            onPressed: () => _run(() => showProfileEditor(context)),
+            icon: Icons.link_rounded,
+            label: 'Connect AniList',
+            onPressed: () => linkAniListToProfile(host, profile),
           ),
-          _item(
-            context,
-            p,
-            icon: Icons.upload_file_rounded,
-            label: 'Import list (XML / CSV)',
-            onPressed: () => _run(() => showImportListFlow(context)),
-          ),
-        ] else ...[
-          _item(
-            context,
-            p,
-            icon: Icons.edit_outlined,
-            label: 'Edit profile',
-            onPressed: () => _run(() => showProfileEditor(context, profile)),
-          ),
-          if (store.profiles.length > 1)
-            _item(
-              context,
-              p,
-              icon: Icons.switch_account_outlined,
-              label: 'Switch profile',
-              onPressed: () => _run(() => showProfileSwitcher(context)),
-            ),
-          _item(
-            context,
-            p,
-            icon: Icons.upload_file_rounded,
-            label: 'Import list (XML / CSV)',
-            onPressed: () => _run(() => showImportListFlow(context)),
-          ),
-          _item(
-            context,
-            p,
-            icon: Icons.groups_outlined,
-            label: 'Watch party',
-            onPressed: () => context.go('/party'),
-          ),
-          const Divider(height: 9),
-          if (linked)
-            _item(
-              context,
-              p,
-              icon: Icons.logout_rounded,
-              label: 'Sign out of AniList',
-              onPressed: () => _run(() => _signOutAniList(context, profile)),
-            )
-          else
-            _item(
-              context,
-              p,
-              icon: Icons.login_rounded,
-              label: 'Connect AniList',
-              onPressed: () => _run(() => showAniListLink(context)),
-            ),
-          if (!profile.isAniList)
-            _item(
-              context,
-              p,
-              icon: Icons.person_remove_outlined,
-              label: 'Remove this profile',
-              onPressed: () => _run(() => _removeProfile(context, profile)),
-            ),
-        ],
+        const Divider(height: 9),
+        _item(
+          context,
+          p,
+          icon: Icons.logout_rounded,
+          label: 'Sign out',
+          onPressed: () => signOut(host),
+        ),
+        _item(
+          context,
+          p,
+          icon: Icons.person_remove_outlined,
+          label: 'Remove from this PC',
+          onPressed: () => _removeProfile(host, profile),
+        ),
       ],
-      builder: (context, controller, child) => Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(9),
-        child: InkWell(
-          onTap: () =>
-              controller.isOpen ? controller.close() : controller.open(),
-          borderRadius: BorderRadius.circular(9),
-          hoverColor: p.text.withValues(alpha: 0.055),
-          child: Container(
-            height: 46,
-            padding: EdgeInsets.symmetric(horizontal: expanded ? 8 : 0),
-            decoration: BoxDecoration(
-              border: Border.all(color: p.border),
-              borderRadius: BorderRadius.circular(9),
+      builder: (context, controller, child) => _chip(
+        palette: p,
+        expanded: expanded,
+        onTap: () => controller.isOpen ? controller.close() : controller.open(),
+        child: Row(
+          mainAxisAlignment: expanded
+              ? MainAxisAlignment.start
+              : MainAxisAlignment.center,
+          children: [
+            ProfileAvatar(
+              profile: profile,
+              size: 30,
+              palette: p,
+              selected: true,
             ),
-            child: Row(
-              mainAxisAlignment: expanded
-                  ? MainAxisAlignment.start
-                  : MainAxisAlignment.center,
-              children: [
-                ProfileAvatar(
-                  profile: profile,
-                  size: 30,
-                  palette: p,
-                  selected: profile != null,
-                ),
-                if (expanded) ...[
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          profile?.name ?? 'Log in',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: p.text,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          profile?.label ??
-                              (linked ? 'AniList linked' : 'No profile yet'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: p.textMuted,
-                            fontSize: 9.5,
-                            letterSpacing: 0.2,
-                          ),
-                        ),
-                      ],
+            if (expanded) ...[
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      profile.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: p.text,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  Icon(
-                    Icons.unfold_more_rounded,
-                    size: 14,
-                    color: controller.isOpen ? p.accent : p.textMuted,
-                  ),
-                ],
-              ],
-            ),
-          ),
+                    const SizedBox(height: 1),
+                    Text(
+                      profile.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: p.textMuted,
+                        fontSize: 9.5,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.unfold_more_rounded,
+                size: 14,
+                color: controller.isOpen ? p.accent : p.textMuted,
+              ),
+            ],
+          ],
         ),
       ),
     );
   }
+
+  static Widget _chip({
+    required AnimePalette palette,
+    required bool expanded,
+    required VoidCallback onTap,
+    required Widget child,
+  }) => Material(
+    color: Colors.transparent,
+    borderRadius: BorderRadius.circular(9),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(9),
+      hoverColor: palette.text.withValues(alpha: 0.055),
+      child: Container(
+        height: 46,
+        padding: EdgeInsets.symmetric(horizontal: expanded ? 8 : 0),
+        decoration: BoxDecoration(
+          border: Border.all(color: palette.border),
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: child,
+      ),
+    ),
+  );
 }
 
 MenuStyle _menuStyle(AnimePalette p) => MenuStyle(
@@ -213,7 +256,7 @@ MenuStyle _menuStyle(AnimePalette p) => MenuStyle(
     EdgeInsets.symmetric(vertical: 6, horizontal: 6),
   ),
   minimumSize: const WidgetStatePropertyAll(Size(232, 0)),
-  maximumSize: const WidgetStatePropertyAll(Size(280, 420)),
+  maximumSize: const WidgetStatePropertyAll(Size(280, 460)),
   side: WidgetStatePropertyAll(BorderSide(color: p.borderStrong)),
   shape: WidgetStatePropertyAll(
     RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -258,6 +301,47 @@ Widget _item(
     ),
   ),
 );
+
+/* =========================================================
+   ACTIONS
+========================================================= */
+
+Future<void> signOut(BuildContext context) async {
+  final prefs = context.read<AppPreferences>();
+  final library = context.read<UserLibrary>();
+  await prefs.clearAniListSession();
+  library.clear();
+  await ProfileStore.instance.setActive(null);
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(const SnackBar(content: Text('Signed out.')));
+}
+
+/// Makes [profile] the active account, restoring its AniList token when it has
+/// one. A profile whose token is gone is handed to the login sheet instead.
+Future<void> activateProfile(BuildContext context, AppProfile profile) async {
+  final prefs = context.read<AppPreferences>();
+  final library = context.read<UserLibrary>();
+  if (profile.isAniList) {
+    final id = profile.anilistUserId;
+    final restored = id != null
+        ? await prefs.restoreAniListSession(userId: id, user: profile.name)
+        : false;
+    if (!restored) {
+      if (!context.mounted) return;
+      await linkAniListToProfile(context, profile);
+      return;
+    }
+    await ProfileStore.instance.setActive(profile.id);
+    library.clear();
+    await library.ensureLoaded(force: true).catchError((_) {});
+    return;
+  }
+  await prefs.clearAniListSession();
+  await ProfileStore.instance.setActive(profile.id);
+  library.clear();
+}
 
 /* =========================================================
    DIALOGS
@@ -324,7 +408,9 @@ Future<void> showProfileEditor(
                 Text(
                   profile?.isAniList == true
                       ? 'Your AniList picture is used unless you choose one.'
-                      : 'A local profile is stored on this PC only.',
+                      : 'The name and picture are saved with this account, so '
+                            'they come back when you log in with '
+                            '@${profile?.username ?? ''}.',
                   style: TextStyle(
                     color: p.textMuted,
                     fontSize: 11.5,
@@ -355,11 +441,17 @@ Future<void> showProfileEditor(
   );
 
   final value = name.text.trim();
-  name.dispose();
+  // The dialog's exit animation still paints the field, so the controller can
+  // only be released once the route is gone.
+  unawaited(
+    Future<void>.delayed(const Duration(milliseconds: 400), name.dispose),
+  );
   if (saved != true) return;
   if (profile == null) {
-    await store.createLocal(
-      value.isEmpty ? 'My profile' : value,
+    if (value.isEmpty) return;
+    await store.signInLocal(
+      value,
+      displayName: value,
       avatarSourcePath: pickedAvatar,
     );
   } else {
@@ -372,7 +464,8 @@ Future<void> showProfileEditor(
 
 Future<void> showProfileSwitcher(BuildContext context) async {
   final store = ProfileStore.instance;
-  await showDialog<void>(
+  var addRequested = false;
+  final picked = await showDialog<AppProfile>(
     context: context,
     builder: (dialogContext) {
       final p = context.animePalette;
@@ -401,19 +494,16 @@ Future<void> showProfileSwitcher(BuildContext context) async {
                   trailing: profile.id == active?.id
                       ? Icon(Icons.check_rounded, color: p.accent, size: 18)
                       : null,
-                  onTap: () {
-                    store.setActive(profile.id);
-                    Navigator.pop(dialogContext);
-                  },
+                  onTap: () => Navigator.pop(dialogContext, profile),
                 ),
               const Divider(height: 18),
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 6),
                 leading: Icon(Icons.person_add_alt_rounded, color: p.accent),
-                title: const Text('New profile'),
+                title: const Text('Add an account'),
                 onTap: () {
+                  addRequested = true;
                   Navigator.pop(dialogContext);
-                  showProfileEditor(context);
                 },
               ),
             ],
@@ -428,177 +518,11 @@ Future<void> showProfileSwitcher(BuildContext context) async {
       );
     },
   );
-}
-
-Future<void> showAniListLink(BuildContext context) async {
-  final prefs = context.read<AppPreferences>();
-  final store = ProfileStore.instance;
-  final library = context.read<UserLibrary>();
-  final client = TextEditingController(text: prefs.anilistClientId);
-  final secret = TextEditingController(text: prefs.anilistClientSecret);
-  var busy = false;
-  String? status;
-  var linked = false;
-
-  await showDialog<void>(
-    context: context,
-    builder: (dialogContext) => StatefulBuilder(
-      builder: (context, setState) {
-        final p = context.animePalette;
-        final ready =
-            prefs.anilistClientId.isNotEmpty &&
-            prefs.anilistClientSecret.isNotEmpty;
-        Future<void> authorize() async {
-          final id = client.text.trim();
-          final key = secret.text.trim();
-          if (id.isEmpty || key.isEmpty) {
-            setState(
-              () => status = 'Enter your AniList app client ID and secret.',
-            );
-            return;
-          }
-          setState(() {
-            busy = true;
-            status = 'Opening AniList in your browser…';
-          });
-          try {
-            await prefs.saveAniListClientId(id);
-            await prefs.saveAniListClientSecret(key);
-            final session = await aniListAuthService.authorize(
-              clientId: id,
-              clientSecret: key,
-              onProgress: (message) {
-                if (dialogContext.mounted) {
-                  setState(() => status = message);
-                }
-              },
-            );
-            await prefs.saveAniListAuth(
-              clientId: id,
-              token: session.token,
-              user: session.viewer.name,
-            );
-            await store.signInAniList(session.viewer);
-            library.clear();
-            if (dialogContext.mounted) {
-              setState(() {
-                busy = false;
-                linked = true;
-                status = 'Connected as ${session.viewer.name}.';
-              });
-              Navigator.pop(dialogContext);
-            }
-          } on Object catch (error) {
-            if (dialogContext.mounted) {
-              setState(() {
-                busy = false;
-                status = error.toString().replaceFirst('Exception: ', '');
-              });
-            }
-          }
-        }
-
-        return AlertDialog(
-          title: const Text('Link AniList'),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'AniList asks you to authorise this app, exactly like the '
-                  'website does. Your list and profile name then sync here.',
-                  style: TextStyle(
-                    color: p.textSecondary,
-                    fontSize: 12.5,
-                    height: 1.55,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: client,
-                  decoration: InputDecoration(
-                    labelText: 'AniList app client ID',
-                    hintText: ready ? 'Saved' : '1234',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: secret,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    labelText: 'AniList app client secret',
-                    hintText: ready ? 'Saved' : '••••••••',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'Register ${AniListAuthService.redirect} as the redirect URL '
-                  'of your AniList app. The secret stays on this PC.',
-                  style: TextStyle(
-                    color: p.textMuted,
-                    fontSize: 11.5,
-                    height: 1.5,
-                  ),
-                ),
-                if (status != null) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    status!,
-                    style: TextStyle(
-                      color: p.textSecondary,
-                      fontSize: 12,
-                      height: 1.5,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: busy ? null : () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            FilledButton.icon(
-              onPressed: busy ? null : authorize,
-              icon: busy
-                  ? const SizedBox(
-                      width: 15,
-                      height: 15,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.open_in_browser, size: 17),
-              label: Text(
-                busy ? 'Waiting for AniList…' : 'Authorise in browser',
-              ),
-            ),
-          ],
-        );
-      },
-    ),
-  );
-
-  client.dispose();
-  secret.dispose();
-  if (linked && context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('AniList linked as ${prefs.anilistUser}.')),
-    );
-  }
-}
-
-Future<void> _signOutAniList(BuildContext context, AppProfile profile) async {
-  final prefs = context.read<AppPreferences>();
-  final library = context.read<UserLibrary>();
-  await prefs.unlinkAniList();
-  library.clear();
-  await ProfileStore.instance.demoteToLocal(profile.id);
-  if (context.mounted) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('AniList disconnected.')));
+  if (!context.mounted) return;
+  if (picked != null) {
+    await activateProfile(context, picked);
+  } else if (addRequested) {
+    await showLoginSheet(context);
   }
 }
 
@@ -608,7 +532,8 @@ Future<void> _removeProfile(BuildContext context, AppProfile profile) async {
     builder: (dialogContext) => AlertDialog(
       title: const Text('Remove this profile?'),
       content: Text(
-        '${profile.name} is removed from this PC. Your anime list stays.',
+        '${profile.name} is removed from this PC. The account stays on the '
+        'app backend, so logging in with the same name brings it back.',
       ),
       actions: [
         TextButton(
@@ -622,164 +547,12 @@ Future<void> _removeProfile(BuildContext context, AppProfile profile) async {
       ],
     ),
   );
-  if (confirmed == true) {
-    await ProfileStore.instance.remove(profile.id);
-  }
-}
-
-/// Pick a MAL XML / AniList CSV export, resolve it, then ask how to apply it.
-Future<void> showImportListFlow(BuildContext context) async {
-  final path = await pickFile(
-    title: 'Import an anime list',
-    filter: 'MAL XML / AniList CSV|*.xml;*.csv|All files|*.*',
-  );
-  if (path == null || !context.mounted) return;
-
-  final progress = ValueNotifier<String>('Reading the file…');
-  final navigator = Navigator.of(context, rootNavigator: true);
-  var dialogOpen = true;
-  unawaited(
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        content: SizedBox(
-          width: 330,
-          child: ValueListenableBuilder<String>(
-            valueListenable: progress,
-            builder: (context, text, _) => Row(
-              children: [
-                const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                const SizedBox(width: 16),
-                Expanded(child: Text(text)),
-              ],
-            ),
-          ),
-        ),
-      ),
-    ).whenComplete(() => dialogOpen = false),
-  );
-
-  ImportSummary? summary;
-  String? failure;
-  try {
-    summary = await listImportService.importFile(
-      path,
-      onProgress: (status) => progress.value = status,
-    );
-  } on Object catch (error) {
-    failure = error.toString().replaceFirst('Exception: ', '');
-  }
-  if (dialogOpen) navigator.pop();
-  progress.dispose();
+  if (confirmed != true) return;
   if (!context.mounted) return;
-
-  if (failure != null) {
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Could not read that file'),
-        content: Text(failure!),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
-    return;
-  }
-  if (summary == null || summary.entries.isEmpty) {
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Nothing to import'),
-        content: Text(
-          summary == null
-              ? 'No entries were found in that file.'
-              : '${summary.parsed} entries were found but none could be '
-                    'matched to AniList.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
-    return;
-  }
-
-  final apply = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) {
-      final p = context.animePalette;
-      final data = summary!;
-      return AlertDialog(
-        title: Text('Import ${data.entries.length} titles'),
-        content: SizedBox(
-          width: 430,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '${data.sourceName} · ${data.parsed} rows'
-                '${data.unresolved > 0 ? ' · ${data.unresolved} not matched' : ''}',
-                style: TextStyle(
-                  color: p.textSecondary,
-                  fontSize: 12.5,
-                  height: 1.5,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Merge keeps what you already have and takes the further '
-                'progress on conflicts. Replace makes this import your whole '
-                'list.',
-                style: TextStyle(
-                  color: p.textMuted,
-                  fontSize: 12,
-                  height: 1.55,
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          OutlinedButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Replace list'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Merge'),
-          ),
-        ],
-      );
-    },
-  );
-  if (apply == null || !context.mounted) return;
-
   final prefs = context.read<AppPreferences>();
-  final imported = await prefs.importList(summary.entries, replace: !apply);
-  if (!context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(
-        '${apply ? 'Merged' : 'Replaced with'} $imported titles '
-        'from ${summary.sourceName}.',
-      ),
-    ),
-  );
+  final wasActive = ProfileStore.instance.active?.id == profile.id;
+  if (wasActive && profile.isAniList && profile.anilistUserId != null) {
+    await prefs.unlinkAniList(userId: profile.anilistUserId);
+  }
+  await ProfileStore.instance.remove(profile.id);
 }

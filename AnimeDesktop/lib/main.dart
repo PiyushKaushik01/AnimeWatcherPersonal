@@ -7,7 +7,6 @@ import 'package:provider/provider.dart';
 import 'app/anime_app.dart';
 import 'services/local_server.dart';
 import 'services/profile_store.dart';
-import 'services/watch_party_service.dart';
 import 'state/app_preferences.dart';
 import 'state/user_library.dart';
 
@@ -25,12 +24,23 @@ Future<void> main() async {
   final preferences = AppPreferences();
   await preferences.load();
   await ProfileStore.instance.load();
-  if (preferences.supabaseUrl.isNotEmpty &&
-      preferences.supabaseAnonKey.isNotEmpty) {
-    watchPartyService.configure(
-      url: preferences.supabaseUrl,
-      key: preferences.supabaseAnonKey,
+  // The active profile decides which account this session belongs to. A local
+  // account never carries an AniList token; an AniList account reuses the token
+  // it stored when it was first connected.
+  final active = ProfileStore.instance.active;
+  if (active != null && active.isAniList && active.anilistUserId != null) {
+    final restored = await preferences.restoreAniListSession(
+      userId: active.anilistUserId!,
+      user: active.name,
     );
+    if (!restored) {
+      await preferences.clearAniListSession();
+      // Without its token the account cannot sign in on this run; show the
+      // login entry instead of an AniList profile that cannot load a list.
+      await ProfileStore.instance.setActive(null);
+    }
+  } else if (preferences.hasAniListSession) {
+    await preferences.clearAniListSession();
   }
 
   runApp(

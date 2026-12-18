@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../config/app_config.dart';
 import 'anilist_service.dart';
+import 'supabase_client.dart';
 
 class AniListAuthSession {
   const AniListAuthSession({required this.token, required this.viewer});
@@ -10,117 +13,253 @@ class AniListAuthSession {
   final AniListViewer viewer;
 }
 
-/// The authorise-app flow AniList uses for third-party clients: the browser
-/// shows AniList's own "authorise this app" screen, and the redirect comes
-/// back to a loopback listener this app owns.
+/// AniList's authorisation-code flow.
 ///
-/// AniList does not offer PKCE, so the client secret has to be presented at
-/// the token exchange. The secret never leaves this machine.
+/// The browser asks the person to approve the app, redirects to this app's
+/// loopback listener with a short-lived code, and the code is traded for a
+/// token. AniList has no PKCE and no implicit grant, so that trade always
+/// needs the app's client secret.
+///
+/// The secret is kept server-side in the `anilist-token` Supabase function, so
+/// signing in is one click: browser → approve → back, with nothing to paste.
+/// A local build can bypass the function with
+/// `--dart-define=ANILIST_CLIENT_SECRET=…`.
 class AniListAuthService {
-  static const redirect = 'http://127.0.0.1:43821/callback';
+  static const port = 43821;
+  static const redirect = AppConfig.anilistRedirect;
 
   Future<AniListAuthSession> authorize({
-    required String clientId,
-    required String clientSecret,
+    String? clientId,
     void Function(String status)? onProgress,
   }) async {
+    final id = (clientId ?? AppConfig.anilistClientId).trim();
+    if (id.isEmpty) {
+      throw Exception('This build has no AniList application id.');
+    }
     HttpServer? server;
     try {
-      server = await HttpServer.bind(
-        InternetAddress.loopbackIPv4,
-        43821,
-        shared: false,
-      );
+      try {
+        server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
+      } on SocketException {
+        throw Exception(
+          'Port $port is already in use. Close the other Anime window and '
+          'try again.',
+        );
+      }
       final auth = Uri.https('anilist.co', '/api/v2/oauth/authorize', {
-        'client_id': clientId,
+        'client_id': id,
         'redirect_uri': redirect,
         'response_type': 'code',
       });
-      await Process.run('rundll32', [
-        'url.dll,FileProtocolHandler',
-        auth.toString(),
-      ]);
-      onProgress?.call('Waiting for you to authorise Anime on AniList…');
-      final request = await server.first.timeout(const Duration(minutes: 3));
-      final code = request.uri.queryParameters['code'];
-      request.response
-        ..statusCode = 200
-        ..headers.contentType = ContentType.html
-        ..write(
-          '<html><body style="font:18px system-ui;background:#0f1014;'
-          'color:#f2f3f7;padding:56px">AniList is linked. '
-          'You can close this window and return to Anime.</body></html>',
-        );
-      await request.response.close();
-      if (code == null) {
-        throw Exception('AniList returned no authorisation code.');
+      if (!await _openBrowser(auth)) {
+        throw Exception('Could not open a browser. Visit $auth');
       }
-      onProgress?.call('Exchanging the code for a token…');
-      final token = await _exchange(clientId, clientSecret, code);
+      onProgress?.call(
+        'AniList will redirect you back here after you approve.',
+      );
+      final code = await _waitForCode(
+        server,
+      ).timeout(const Duration(minutes: 5));
+      onProgress?.call('Finishing the sign-in…');
+      final token = await _exchange(id, code);
       onProgress?.call('Reading your AniList profile…');
       final viewer = await aniListService.verifyViewer(token);
       return AniListAuthSession(token: token, viewer: viewer);
+    } on TimeoutException {
+      throw Exception(
+        'AniList sign-in timed out. Start again and finish it in the browser.',
+      );
     } finally {
       await server?.close(force: true);
     }
   }
 
-  Future<String> _exchange(
+  Future<String> _waitForCode(HttpServer server) {
+    final completer = Completer<String>();
+    late StreamSubscription<HttpRequest> subscription;
+    subscription = server.listen(
+      (request) async {
+        if (request.uri.path == '/callback') {
+          final code = request.uri.queryParameters['code'] ?? '';
+          final error =
+              request.uri.queryParameters['error_description'] ??
+              request.uri.queryParameters['error'] ??
+              '';
+          await _respond(request, _pageFor(code, error));
+          if (completer.isCompleted) return;
+          if (code.isNotEmpty) {
+            completer.complete(code);
+          } else {
+            completer.completeError(
+              Exception(
+                error.isEmpty
+                    ? 'AniList sign-in was cancelled.'
+                    : 'AniList sign-in failed: $error',
+              ),
+            );
+          }
+          return;
+        }
+        await _respond(request, 'Not found', status: 404);
+      },
+      onError: (Object error, StackTrace stack) {
+        if (!completer.isCompleted) completer.completeError(error, stack);
+      },
+    );
+    return completer.future.whenComplete(() => subscription.cancel());
+  }
+
+  Future<String> _exchange(String clientId, String code) {
+    final secret = AppConfig.anilistClientSecret.trim();
+    return secret.isEmpty
+        ? _exchangeThroughBackend(code)
+        : _exchangeDirect(clientId, secret, code);
+  }
+
+  /// The normal path: the function holds the secret and answers with AniList's
+  /// token response.
+  Future<String> _exchangeThroughBackend(String code) async {
+    final remote = SupabaseClient();
+    if (!remote.configured) {
+      throw Exception(
+        'This build is not connected to its backend, so AniList sign-in '
+        'cannot finish.',
+      );
+    }
+    final text = await remote.callFunction(AppConfig.anilistTokenFunction, {
+      'code': code,
+      'redirect_uri': redirect,
+    });
+    Map<String, dynamic> payload = const {};
+    try {
+      final decoded = jsonDecode(text);
+      if (decoded is Map<String, dynamic>) payload = decoded;
+    } on Object {
+      // Fall through to the setup message below.
+    }
+    final token = payload['access_token'] as String?;
+    if (token != null && token.isNotEmpty) return token;
+    final reason =
+        (payload['hint'] ?? payload['message'] ?? payload['error'] ?? '')
+            .toString()
+            .trim();
+    throw Exception(
+      'AniList did not return a token'
+      '${reason.isEmpty ? '.' : ': $reason'}',
+    );
+  }
+
+  Future<String> _exchangeDirect(
     String clientId,
-    String clientSecret,
+    String secret,
     String code,
   ) async {
-    final client = HttpClient();
-    Future<(Map<String, dynamic>, int)> send({required bool json}) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20);
+    try {
       final request = await client.postUrl(
         Uri.https('anilist.co', '/api/v2/oauth/token'),
       );
-      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      final data = {
-        'grant_type': 'authorization_code',
-        'client_id': clientId,
-        'client_secret': clientSecret,
-        'redirect_uri': redirect,
-        'code': code,
-      };
-      if (json) {
-        request.headers.contentType = ContentType.json;
-        request.write(jsonEncode(data));
-      } else {
-        request.headers.contentType = ContentType(
-          'application',
-          'x-www-form-urlencoded',
-        );
-        request.write(Uri(queryParameters: data).query);
-      }
+      request.headers
+        ..set(HttpHeaders.acceptHeader, 'application/json')
+        ..contentType = ContentType('application', 'x-www-form-urlencoded');
+      // AniList rejects a JSON body here with `unsupported_grant_type`; the
+      // token endpoint expects form encoding.
+      request.write(
+        Uri(
+          queryParameters: {
+            'grant_type': 'authorization_code',
+            'client_id': clientId,
+            'client_secret': secret,
+            'redirect_uri': redirect,
+            'code': code,
+          },
+        ).query,
+      );
       final response = await request.close();
       final text = await response.transform(utf8.decoder).join();
-      final payload = jsonDecode(text) as Map<String, dynamic>;
-      return (payload, response.statusCode);
-    }
-
-    try {
-      var result = await send(json: true);
-      if (result.$1['error'] == 'unsupported_grant_type') {
-        result = await send(json: false);
-      }
-      final payload = result.$1;
-      if (result.$2 < 200 || result.$2 >= 300) {
-        throw Exception(
-          payload['message'] ??
-              payload['error_description'] ??
-              payload['error'] ??
-              'Token exchange failed (HTTP ${result.$2}).',
-        );
+      Map<String, dynamic> payload = const {};
+      try {
+        final decoded = jsonDecode(text);
+        if (decoded is Map<String, dynamic>) payload = decoded;
+      } on Object {
+        // AniList usually answers with JSON; fall back to the raw body.
       }
       final token = payload['access_token'] as String?;
-      if (token == null || token.isEmpty) {
-        throw Exception('AniList did not return an access token.');
+      if (response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          token != null &&
+          token.isNotEmpty) {
+        return token;
       }
-      return token;
+      final reason =
+          (payload['hint'] ??
+                  payload['message'] ??
+                  payload['error_description'] ??
+                  payload['error'] ??
+                  text)
+              .toString()
+              .trim();
+      throw Exception(
+        'AniList refused the sign-in (HTTP ${response.statusCode})'
+        '${reason.isEmpty ? '.' : ': $reason'}',
+      );
     } finally {
       client.close(force: true);
     }
+  }
+
+  Future<void> _respond(
+    HttpRequest request,
+    String body, {
+    int status = 200,
+  }) async {
+    request.response
+      ..statusCode = status
+      ..headers.contentType = ContentType.html
+      ..headers.set(HttpHeaders.cacheControlHeader, 'no-store')
+      ..write(body);
+    await request.response.close();
+  }
+
+  Future<bool> _openBrowser(Uri url) async {
+    try {
+      final result = await Process.run('rundll32', [
+        'url.dll,FileProtocolHandler',
+        url.toString(),
+      ]);
+      return result.exitCode == 0;
+    } on Object {
+      return false;
+    }
+  }
+
+  static String _pageFor(String code, String error) {
+    final ok = code.isNotEmpty;
+    final title = ok ? 'You are signed in' : 'Sign-in cancelled';
+    final body = ok
+        ? 'Close this window and return to Anime.'
+        : (error.isEmpty
+              ? 'Close this window and try again.'
+              : error.replaceAll('<', '&lt;').replaceAll('>', '&gt;'));
+    return '<!doctype html><html><head><meta charset="utf-8">'
+        '<title>Anime · AniList sign-in</title>'
+        '<style>'
+        ':root{color-scheme:dark}'
+        'body{margin:0;min-height:100vh;display:grid;place-items:center;'
+        'background:#050608;color:#f2f3f7;'
+        'font:16px/1.6 "Segoe UI Variable",system-ui,sans-serif}'
+        '.card{max-width:440px;padding:38px 40px;border:1px solid #1e222b;'
+        'border-radius:20px;background:#0b0d12;text-align:center}'
+        '.mark{width:38px;height:38px;margin:0 auto 18px;border-radius:50%;'
+        'display:grid;place-items:center;font-size:20px;'
+        'background:${ok ? '#12251b' : '#2a1418'};'
+        'color:${ok ? '#6ee7a8' : '#ff8f9a'}}'
+        'h1{font-size:22px;margin:0 0 10px;font-weight:600}'
+        'p{color:#9aa3b2;margin:0;font-size:14px}'
+        '</style></head><body><div class="card">'
+        '<div class="mark">${ok ? '✓' : '!'}</div>'
+        '<h1>$title</h1><p>$body</p></div></body></html>';
   }
 }
 

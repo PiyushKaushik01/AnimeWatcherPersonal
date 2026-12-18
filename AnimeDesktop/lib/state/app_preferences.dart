@@ -11,18 +11,19 @@ class AppPreferences extends ChangeNotifier {
   static const _apiBaseKey = 'streaming-api-base';
   static const _autoStartKey = 'streaming-auto-start-server';
   static const _serverDirKey = 'streaming-server-dir';
+  static const _tokensKey = 'anilist-tokens';
 
   ThemeMode _themeMode = ThemeMode.dark;
   bool _compactSidebar = false;
-  String anilistClientId = '';
-  String anilistClientSecret = '';
   String? anilistToken;
   String? anilistUser;
+
+  /// One token per AniList account, so switching back to a profile does not
+  /// need another trip through the browser.
+  final Map<String, String> _anilistTokens = {};
   String streamingApiBase = 'http://localhost:4000';
   bool autoStartServer = true;
   String serverProjectDir = '';
-  String supabaseUrl = '';
-  String supabaseAnonKey = '';
   List<AnimeMedia> _myList = [];
   List<AnimeMedia> _history = [];
   List<AnimeMedia> get myList => List.unmodifiable(_myList);
@@ -30,6 +31,7 @@ class AppPreferences extends ChangeNotifier {
 
   ThemeMode get themeMode => _themeMode;
   bool get compactSidebar => _compactSidebar;
+  bool get hasAniListSession => anilistToken != null;
 
   Future<void> load() async {
     try {
@@ -42,16 +44,22 @@ class AppPreferences extends ChangeNotifier {
       _compactSidebar = values[_compactKey] == 'true';
       _myList = _decodeMedia(values['anime-list']);
       _history = _decodeMedia(values['anime-history']);
-      anilistClientId = values['anilist-client-id'] as String? ?? '';
-      anilistClientSecret = values['anilist-client-secret'] as String? ?? '';
       anilistToken = values['anilist-token'] as String?;
       anilistUser = values['anilist-user'] as String?;
+      final tokens = values[_tokensKey];
+      if (tokens is Map) {
+        _anilistTokens
+          ..clear()
+          ..addAll({
+            for (final entry in tokens.entries)
+              if (entry.key is String && entry.value is String)
+                entry.key as String: entry.value as String,
+          });
+      }
       final apiBase = values[_apiBaseKey] as String? ?? '';
       if (apiBase.trim().isNotEmpty) streamingApiBase = cleanApiBase(apiBase);
       autoStartServer = values[_autoStartKey] != 'false';
       serverProjectDir = (values[_serverDirKey] as String? ?? '').trim();
-      supabaseUrl = (values['supabase-url'] as String? ?? '').trim();
-      supabaseAnonKey = (values['supabase-anon-key'] as String? ?? '').trim();
       aniListService.setToken(anilistToken);
     } on Object {
       _themeMode = ThemeMode.dark;
@@ -97,12 +105,13 @@ class AppPreferences extends ChangeNotifier {
     await _save();
   }
 
+  /// Stores the token of a freshly authorised AniList account.
   Future<void> saveAniListAuth({
-    required String clientId,
+    required int userId,
     required String token,
     required String user,
   }) async {
-    anilistClientId = clientId;
+    _anilistTokens['$userId'] = token;
     anilistToken = token;
     anilistUser = user;
     aniListService.setToken(token);
@@ -110,16 +119,42 @@ class AppPreferences extends ChangeNotifier {
     await _save();
   }
 
-  Future<void> saveAniListClientId(String id) async {
-    anilistClientId = id;
-    await _save();
+  /// Reuses a token stored by an earlier sign-in with the same account.
+  Future<bool> restoreAniListSession({
+    required int userId,
+    required String user,
+  }) async {
+    final token = _anilistTokens['$userId'];
+    if (token == null || token.isEmpty) return false;
+    anilistToken = token;
+    anilistUser = user;
+    aniListService.setToken(token);
     notifyListeners();
+    await _save();
+    return true;
   }
 
-  Future<void> saveAniListClientSecret(String secret) async {
-    anilistClientSecret = secret;
-    await _save();
+  /// A token kept from an earlier sign-in, so the AniList button does not need
+  /// a browser round trip when one already works.
+  String? savedAniListToken(int userId) => _anilistTokens['$userId'];
+
+  /// Signs out without forgetting the account's token.
+  Future<void> clearAniListSession() async {
+    anilistToken = null;
+    anilistUser = null;
+    aniListService.setToken(null);
     notifyListeners();
+    await _save();
+  }
+
+  /// Forgets the token as well, used when an AniList profile is disconnected.
+  Future<void> unlinkAniList({int? userId}) async {
+    if (userId != null) _anilistTokens.remove('$userId');
+    anilistToken = null;
+    anilistUser = null;
+    aniListService.setToken(null);
+    notifyListeners();
+    await _save();
   }
 
   /// Folds an imported MAL / AniList export into the local list.
@@ -164,13 +199,6 @@ class AppPreferences extends ChangeNotifier {
     return entries.length;
   }
 
-  /// Applies the connected AniList profile name to preferences.
-  Future<void> saveAniListAccount({required String name}) async {
-    anilistUser = name;
-    notifyListeners();
-    await _save();
-  }
-
   Future<void> saveStreamingApiBase(String value) async {
     streamingApiBase = cleanApiBase(value);
     notifyListeners();
@@ -212,20 +240,6 @@ class AppPreferences extends ChangeNotifier {
     await _save();
   }
 
-  Future<void> saveWatchPartyConfig({
-    required String url,
-    required String anonKey,
-  }) async {
-    var clean = url.trim();
-    while (clean.endsWith('/')) {
-      clean = clean.substring(0, clean.length - 1);
-    }
-    supabaseUrl = clean;
-    supabaseAnonKey = anonKey.trim();
-    notifyListeners();
-    await _save();
-  }
-
   /// `localhost:4000`, `http://127.0.0.1:4100/` and full URLs all end up as a
   /// scheme-qualified base without a trailing slash.
   static String cleanApiBase(String value) {
@@ -238,14 +252,6 @@ class AppPreferences extends ChangeNotifier {
       base = base.substring(0, base.length - 1);
     }
     return base;
-  }
-
-  Future<void> unlinkAniList() async {
-    anilistToken = null;
-    anilistUser = null;
-    aniListService.setToken(null);
-    notifyListeners();
-    await _save();
   }
 
   Future<void> toggleTheme() async {
@@ -283,15 +289,12 @@ class AppPreferences extends ChangeNotifier {
           _compactKey: _compactSidebar ? 'true' : 'false',
           'anime-list': _myList.map((item) => item.toJson()).toList(),
           'anime-history': _history.map((item) => item.toJson()).toList(),
-          'anilist-client-id': anilistClientId,
-          'anilist-client-secret': anilistClientSecret,
           if (anilistToken != null) 'anilist-token': anilistToken,
           if (anilistUser != null) 'anilist-user': anilistUser,
+          _tokensKey: _anilistTokens,
           _apiBaseKey: streamingApiBase,
           _autoStartKey: autoStartServer ? 'true' : 'false',
           _serverDirKey: serverProjectDir,
-          'supabase-url': supabaseUrl,
-          'supabase-anon-key': supabaseAnonKey,
         }),
       );
     } on Object {

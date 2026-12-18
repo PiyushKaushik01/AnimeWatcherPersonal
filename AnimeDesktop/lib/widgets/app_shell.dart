@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import '../state/app_preferences.dart';
+import '../state/fullscreen_state.dart';
 import '../theme/app_theme.dart';
 import 'ambient_background.dart';
 import 'app_splash.dart';
@@ -26,53 +27,64 @@ class AppShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final compact = context.watch<AppPreferences>().compactSidebar;
 
-    return Scaffold(
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final compactForWidth = compact || constraints.maxWidth < 900;
-          final sidebarWidth = compactForWidth ? 82.0 : 244.0;
+    return ValueListenableBuilder<bool>(
+      valueListenable: appFullscreen,
+      builder: (context, fullscreen, _) {
+        // Native fullscreen gives the video the whole window; the sidebar,
+        // ambient background and splash all step out of the way.
+        if (fullscreen) {
+          return Scaffold(body: child);
+        }
 
-          return Stack(
-            children: [
-              const AmbientBackground(),
-              Row(
+        return Scaffold(
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final compactForWidth = compact || constraints.maxWidth < 900;
+              final sidebarWidth = compactForWidth ? 82.0 : 244.0;
+
+              return Stack(
                 children: [
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 360),
-                    curve: const Cubic(0.2, 0.75, 0.25, 1),
-                    width: sidebarWidth,
+                  const AmbientBackground(),
+                  Row(
+                    children: [
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 360),
+                        curve: const Cubic(0.2, 0.75, 0.25, 1),
+                        width: sidebarWidth,
+                      ),
+                      Expanded(
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 350),
+                          curve: const Cubic(0.2, 0.75, 0.25, 1),
+                          color: Colors.transparent,
+                          child: child,
+                        ),
+                      ),
+                    ],
                   ),
-                  Expanded(
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 350),
-                      curve: const Cubic(0.2, 0.75, 0.25, 1),
-                      color: Colors.transparent,
-                      child: child,
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: AppSidebar(compact: compactForWidth, router: router),
+                  ),
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      ignoring: bootReady,
+                      child: AnimatedOpacity(
+                        opacity: bootReady ? 0 : 1,
+                        duration: const Duration(milliseconds: 420),
+                        curve: Curves.easeOut,
+                        child: const AppSplash(),
+                      ),
                     ),
                   ),
                 ],
-              ),
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                child: AppSidebar(compact: compactForWidth, router: router),
-              ),
-              Positioned.fill(
-                child: IgnorePointer(
-                  ignoring: bootReady,
-                  child: AnimatedOpacity(
-                    opacity: bootReady ? 0 : 1,
-                    duration: const Duration(milliseconds: 420),
-                    curve: Curves.easeOut,
-                    child: const AppSplash(),
-                  ),
-                ),
-              ),
-            ],
-          );
-        },
-      ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }
@@ -244,7 +256,7 @@ class _AppSidebarState extends State<AppSidebar> {
             '/party',
             'Watch party',
             Icons.groups_outlined,
-            path == '/party',
+            path == '/party' || path.startsWith('/party/'),
             expanded,
             palette,
           ),
@@ -270,7 +282,11 @@ class _AppSidebarState extends State<AppSidebar> {
             palette: palette,
           ),
           const SizedBox(height: 5),
-          ProfileMenuButton(expanded: expanded, palette: palette),
+          ProfileMenuButton(
+            expanded: expanded,
+            palette: palette,
+            router: widget.router,
+          ),
           const SizedBox(height: 5),
           _action(
             context,
@@ -331,41 +347,46 @@ class _AppSidebarState extends State<AppSidebar> {
                   ),
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: expanded ? 10 : 0),
-                  child: Row(
-                    mainAxisAlignment: expanded
-                        ? MainAxisAlignment.start
-                        : MainAxisAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: 20,
-                        height: 43,
-                        child: Center(
-                          child: Icon(
-                            icon,
-                            size: 20,
-                            color: active
-                                ? palette.text
-                                : palette.textSecondary,
-                          ),
-                        ),
-                      ),
-                      if (expanded) ...[
-                        const SizedBox(width: 13),
-                        Flexible(
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.clip,
-                            style: TextStyle(
-                              color: active
-                                  ? palette.text
-                                  : palette.textSecondary,
-                              fontSize: 14,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final showLabel = expanded && constraints.maxWidth >= 118;
+                      return Row(
+                        mainAxisAlignment: showLabel
+                            ? MainAxisAlignment.start
+                            : MainAxisAlignment.center,
+                        children: [
+                          SizedBox(
+                            width: 20,
+                            height: 43,
+                            child: Center(
+                              child: Icon(
+                                icon,
+                                size: 20,
+                                color: active
+                                    ? palette.text
+                                    : palette.textSecondary,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ],
+                          if (showLabel) ...[
+                            const SizedBox(width: 13),
+                            Flexible(
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.clip,
+                                style: TextStyle(
+                                  color: active
+                                      ? palette.text
+                                      : palette.textSecondary,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      );
+                    },
                   ),
                 ),
               ],
@@ -398,31 +419,38 @@ class _AppSidebarState extends State<AppSidebar> {
           height: 39,
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: expanded ? 10 : 0),
-            child: Row(
-              mainAxisAlignment: expanded
-                  ? MainAxisAlignment.start
-                  : MainAxisAlignment.center,
-              children: [
-                Icon(
-                  icon,
-                  size: 20,
-                  color: selected ? palette.text : palette.textSecondary,
-                ),
-                if (expanded) ...[
-                  const SizedBox(width: 12),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.clip,
-                      style: TextStyle(
-                        color: selected ? palette.text : palette.textSecondary,
-                        fontSize: 13,
-                      ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final showLabel = expanded && constraints.maxWidth >= 118;
+                return Row(
+                  mainAxisAlignment: showLabel
+                      ? MainAxisAlignment.start
+                      : MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 20,
+                      color: selected ? palette.text : palette.textSecondary,
                     ),
-                  ),
-                ],
-              ],
+                    if (showLabel) ...[
+                      const SizedBox(width: 12),
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.clip,
+                          style: TextStyle(
+                            color: selected
+                                ? palette.text
+                                : palette.textSecondary,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -480,16 +508,19 @@ class _BrandState extends State<_Brand> {
             ),
           ),
           if (widget.expanded)
-            Padding(
-              padding: const EdgeInsets.only(left: 13),
-              child: Text(
-                'ANIME',
-                maxLines: 1,
-                style: TextStyle(
-                  color: widget.palette.text,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.8,
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.only(left: 13),
+                child: Text(
+                  'ANIME',
+                  maxLines: 1,
+                  overflow: TextOverflow.clip,
+                  style: TextStyle(
+                    color: widget.palette.text,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.8,
+                  ),
                 ),
               ),
             ),

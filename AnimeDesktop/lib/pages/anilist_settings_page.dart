@@ -5,7 +5,6 @@ import 'package:provider/provider.dart';
 
 import '../services/app_update_service.dart';
 import '../services/connection_test.dart';
-import '../services/watch_party_service.dart';
 import '../state/app_preferences.dart';
 import '../theme/app_theme.dart';
 
@@ -17,8 +16,6 @@ class AniListSettingsPage extends StatefulWidget {
 }
 
 class _AniListSettingsPageState extends State<AniListSettingsPage> {
-  late final TextEditingController _partyUrl;
-  late final TextEditingController _partyKey;
   bool _testing = false;
   bool _finished = false;
   int _done = 0;
@@ -27,7 +24,6 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
   String? _testError;
   List<ConnectionProbeResult> _results = const [];
 
-  bool _partySaved = false;
   bool _updateBusy = false;
   bool _updateChecked = false;
   bool _updateOk = true;
@@ -38,19 +34,9 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
   @override
   void initState() {
     super.initState();
-    final prefs = context.read<AppPreferences>();
-    _partyUrl = TextEditingController(text: prefs.supabaseUrl);
-    _partyKey = TextEditingController(text: prefs.supabaseAnonKey);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _checkUpdates(silent: true);
     });
-  }
-
-  @override
-  void dispose() {
-    _partyUrl.dispose();
-    _partyKey.dispose();
-    super.dispose();
   }
 
   Future<void> _runConnectionTest() async {
@@ -95,16 +81,6 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
         _testError = error.toString();
       });
     }
-  }
-
-  Future<void> _saveParty() async {
-    await context.read<AppPreferences>().saveWatchPartyConfig(
-      url: _partyUrl.text,
-      anonKey: _partyKey.text,
-    );
-    if (!mounted) return;
-    watchPartyService.configure(url: _partyUrl.text, key: _partyKey.text);
-    setState(() => _partySaved = true);
   }
 
   Future<void> _checkUpdates({bool silent = false}) async {
@@ -161,7 +137,6 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final p = context.animePalette;
-    final prefs = context.watch<AppPreferences>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final progress = _total == 0 ? null : (_done / _total).clamp(0.0, 1.0);
 
@@ -184,8 +159,8 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
             ),
             const SizedBox(height: 10),
             Text(
-              'Check that the app can reach its sources, and keep your watch '
-              'party and desktop build up to date.',
+              'Check that the app can play from its sources, and keep your '
+              'desktop build up to date.',
               style: TextStyle(
                 color: p.textSecondary,
                 fontSize: 13.5,
@@ -262,83 +237,6 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
                             : _finished
                             ? 'Test again'
                             : 'Test connection',
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 22),
-            _SettingsCard(
-              palette: p,
-              icon: Icons.groups_outlined,
-              title: 'Watch party',
-              subtitle:
-                  'A room shows who is in it (profile picture and name) and a '
-                  'live chat. Messages are deleted 24 hours after they are '
-                  'sent. Nothing about playback is shared.',
-              children: [
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 520),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      TextField(
-                        controller: _partyUrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Supabase project URL',
-                          hintText: 'https://abcdefgh.supabase.co',
-                        ),
-                        onChanged: (_) => setState(() => _partySaved = false),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _partyKey,
-                        obscureText: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Supabase anon (public) key',
-                          hintText: 'eyJhbGciOi…',
-                        ),
-                        onChanged: (_) => setState(() => _partySaved = false),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'Use the anon key only. It is designed to live in an '
-                        'app; row-level security protects the tables. The setup '
-                        'SQL ships in supabase/watch_party.sql.',
-                        style: TextStyle(
-                          color: p.textMuted,
-                          fontSize: 11.5,
-                          height: 1.55,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: _saveParty,
-                      icon: const Icon(Icons.save_outlined, size: 17),
-                      label: Text(
-                        _partySaved ? 'Saved' : 'Save party settings',
-                      ),
-                    ),
-                    Text(
-                      prefs.supabaseUrl.isEmpty
-                          ? 'Not configured yet'
-                          : (prefs.supabaseAnonKey.isEmpty
-                                ? 'Add the anon key to finish'
-                                : 'Ready · ${Uri.tryParse(prefs.supabaseUrl)?.host ?? prefs.supabaseUrl}'),
-                      style: TextStyle(
-                        color: prefs.supabaseAnonKey.isEmpty
-                            ? p.textMuted
-                            : const Color(0xFF6EE7A8),
-                        fontSize: 12,
                       ),
                     ),
                   ],
@@ -497,8 +395,7 @@ class _ProbeRow extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   ok
-                      ? '${result.providerLabel} · EP ${result.episode} · '
-                            '${result.message}'
+                      ? '${result.providerLabel} · ${result.message}'
                       : result.message,
                   style: TextStyle(
                     color: palette.textMuted,
