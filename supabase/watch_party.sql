@@ -1,10 +1,11 @@
 -- AnimeDesktop · watch party schema
--- Run this once in Supabase → SQL Editor.
+-- Run this in Supabase → SQL Editor (after accounts.sql, before
+-- watch_party_rooms.sql).
 --
--- A room is identified by a short code. Participants upsert a row in
--- party_members (presence via a heartbeat) and append to party_messages.
--- Messages older than 24 hours are deleted, both by the scheduled job below
--- and by the app's own query filter.
+-- Tables only. Row-level security is enabled here and the real rules live in
+-- watch_party_rooms.sql, which locks every read to room members and sends all
+-- writes through database functions that check auth.uid(). Nothing here is
+-- readable or writable with the public key alone.
 
 create table if not exists public.party_members (
   room          text        not null check (char_length(room) between 3 and 32),
@@ -34,54 +35,67 @@ create index if not exists party_members_room_seen_idx
 alter table public.party_members  enable row level security;
 alter table public.party_messages enable row level security;
 
--- The anon key is shipped inside the desktop app, so policies are deliberately
--- narrow: a client can only touch rows, never read the table structure, and
--- nothing outside the party tables is reachable.
+-- No direct table access from the public key; members read through the
+-- policies in watch_party_rooms.sql and write only through the RPCs.
+revoke all on public.party_members  from anon;
+revoke all on public.party_messages from anon;
+
 drop policy if exists party_members_read on public.party_members;
-create policy party_members_read on public.party_members
-  for select to anon using (true);
-
 drop policy if exists party_members_write on public.party_members;
-create policy party_members_write on public.party_members
-  for insert to anon with check (true);
-
 drop policy if exists party_members_update on public.party_members;
-create policy party_members_update on public.party_members
-  for update to anon using (true) with check (true);
-
 drop policy if exists party_members_delete on public.party_members;
-create policy party_members_delete on public.party_members
-  for delete to anon using (true);
 
 drop policy if exists party_messages_read on public.party_messages;
-create policy party_messages_read on public.party_messages
-  for select to anon using (created_at > now() - interval '24 hours');
-
 drop policy if exists party_messages_insert on public.party_messages;
-create policy party_messages_insert on public.party_messages
-  for insert to anon with check (true);
 
--- No update or delete policy for messages: chat history is append-only from
--- the app. Only the cleanup job below removes rows.
-
--- Room avatars -----------------------------------------------------------------
-insert into storage.buckets (id, name, public)
-values ('avatars', 'avatars', true)
-on conflict (id) do nothing;
+-- Avatars ----------------------------------------------------------------------
+-- Public bucket, but each signed-in user may only write inside their own
+-- `<auth.uid()>/…` folder, so nobody can overwrite another person's picture
+-- or use the bucket as free storage.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'avatars', 'avatars', true, 3145728,
+  array['image/png', 'image/jpeg', 'image/webp']
+)
+on conflict (id) do update
+  set public             = true,
+      file_size_limit    = 3145728,
+      allowed_mime_types = array['image/png', 'image/jpeg', 'image/webp'];
 
 drop policy if exists party_avatars_read on storage.objects;
 create policy party_avatars_read on storage.objects
-  for select using (bucket_id = 'avatars');
+  for select to anon, authenticated using (bucket_id = 'avatars');
 
 drop policy if exists party_avatars_write on storage.objects;
-create policy party_avatars_write on storage.objects
-  for insert to anon with check (bucket_id = 'avatars');
-
 drop policy if exists party_avatars_update on storage.objects;
-create policy party_avatars_update on storage.objects
-  for update to anon using (bucket_id = 'avatars') with check (bucket_id = 'avatars');
+drop policy if exists party_avatars_delete on storage.objects;
 
--- 24 hour cleanup ---------------------------------------------------------------
+create policy party_avatars_write on storage.objects
+  for insert to authenticated with check (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+create policy party_avatars_update on storage.objects
+  for update to authenticated
+  using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  )
+  with check (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+create policy party_avatars_delete on storage.objects
+  for delete to authenticated using (
+    bucket_id = 'avatars'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+-- 24 hour cleanup --------------------------------------------------------------
+-- Runs from the scheduler as the database owner. Nobody with the public key
+-- can call it.
 create or replace function public.purge_old_party_data()
 returns void
 language sql
@@ -95,9 +109,12 @@ as $$
    where last_seen < now() - interval '7 days';
 $$;
 
+revoke all on function public.purge_old_party_data()
+  from public, anon, authenticated;
+
 -- Scheduling needs pg_cron (Database → Extensions → pg_cron in the dashboard).
 -- If the extension cannot be created, schedule public.purge_old_party_data()
--- from any other scheduler; the app also hides rows older than 24 hours.
+-- from any other scheduler.
 do $$
 begin
   create extension if not exists pg_cron;
@@ -122,3 +139,5 @@ exception
     raise notice 'Could not schedule purge-party-data. Call purge_old_party_data() from a scheduler.';
 end
 $$;
+
+notify pgrst, 'reload schema';

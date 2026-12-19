@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -129,6 +130,7 @@ class _PlayerPageState extends State<PlayerPage> {
   DateTime _lastProgressSave = DateTime.fromMillisecondsSinceEpoch(0);
   int _loadToken = 0;
   bool _disposed = false;
+  bool _storeLoaded = false;
 
   Timer? _partyTimer;
   DateTime _lastPartySeek = DateTime.fromMillisecondsSinceEpoch(0);
@@ -147,6 +149,11 @@ class _PlayerPageState extends State<PlayerPage> {
   /// The watch party room layout reuses this player's stage, controls, top bar
   /// and anime details, with reactions folded into the details block.
   bool get _partyLayout => _inParty && widget.partyRoom != null;
+
+  /// True until the host starts the shared stream. The pre-show keeps the
+  /// live room's page, chat and details around a soft waiting stage.
+  bool get _partyWaiting =>
+      widget.partyRoom != null && !widget.partyRoom!.hasStarted;
 
   /// Everyone but the host watches a shared stream: no local controls.
   bool get _partyGuest =>
@@ -179,7 +186,50 @@ class _PlayerPageState extends State<PlayerPage> {
         (_) => _partyTick(),
       );
     }
-    _boot();
+    if (_partyWaiting) {
+      unawaited(_bootWaiting());
+    } else {
+      _boot();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PlayerPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final wasWaiting =
+        oldWidget.partyRoom != null && !oldWidget.partyRoom!.hasStarted;
+    final waiting = _partyWaiting;
+    if (waiting) {
+      final nextEpisode = widget.partyRoom?.episode ?? widget.startEpisode;
+      if (nextEpisode != null && nextEpisode != _episode) {
+        _episode = nextEpisode;
+      }
+    }
+    if (wasWaiting && !waiting && !_disposed) {
+      if (widget.partyRoom != null) _episode = widget.partyRoom!.episode;
+      _boot();
+    }
+  }
+
+  /// The pre-show only needs the anime's public details. Playback, episode
+  /// lists and the local streaming API wait until the host goes live.
+  Future<void> _bootWaiting() async {
+    if (_mediaId <= 0) return;
+    try {
+      final media = await aniListService.fetchPlayerMedia(_mediaId);
+      if (!mounted) return;
+      setState(() {
+        _media = media;
+        _malId = media.malId;
+        _mediaError = null;
+      });
+    } on AniListException catch (error) {
+      if (!mounted) return;
+      setState(() => _mediaError = error.message);
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => _mediaError = '$error');
+    }
   }
 
   void _listen() {
@@ -252,6 +302,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Future<void> _boot() async {
     await _store.load();
     if (!mounted) return;
+    _storeLoaded = true;
     final prefs = context.read<AppPreferences>();
     // A player can be the first screen after a cold launch; make sure the
     // local API is up before asking it for episodes.
@@ -1174,6 +1225,9 @@ class _PlayerPageState extends State<PlayerPage> {
     final isDown = event is KeyDownEvent;
     final isRepeat = event is KeyRepeatEvent;
     if (!isDown && !isRepeat) return KeyEventResult.ignored;
+    // The player is idle while the room waits for the host: ignore player
+    // shortcuts so nothing seeks, pauses or leaves the waiting layout.
+    if (_partyWaiting) return KeyEventResult.ignored;
     // Typing in the party chat should never pause or seek the video.
     if (_isTyping(FocusManager.instance.primaryFocus)) {
       return KeyEventResult.ignored;
@@ -1317,7 +1371,9 @@ class _PlayerPageState extends State<PlayerPage> {
       });
     }
     _saveProgress(force: true);
-    unawaited(_store.save());
+    // A pre-show room never loads the store; saving then would overwrite the
+    // saved preferences and watch progress with defaults.
+    if (_storeLoaded) unawaited(_store.save());
     _hideTimer?.cancel();
     _toastTimer?.cancel();
     _nextTimer?.cancel();
@@ -1353,14 +1409,15 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget build(BuildContext context) {
     final palette = context.animePalette;
     final inParty = _inParty && watchPartyService.joined;
+    final waiting = _partyWaiting;
     final Widget content;
-    if (_fullscreen) {
+    if (_fullscreen && !waiting) {
       content = _buildFullscreen(palette);
-    } else if (_theatre) {
+    } else if (_theatre && !waiting) {
       content = _buildTheatre(palette, party: inParty);
     } else if (inParty) {
-      // The party chat sits beside the page, with the reactions right above
-      // the chat box.
+      // The party chat sits beside the page, with the reaction pill above
+      // the composer.
       content = Row(
         children: [
           Expanded(child: _buildPage(palette)),
@@ -1391,8 +1448,8 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  /// Reactions float above the chat panel's message box, so the panel owns
-  /// that slot directly.
+  /// Reactions sit as a slim pill directly above the chat composer, so the
+  /// panel owns that slot itself.
   Widget _buildChatStack() => PartyChatPanel(reactions: widget.partyReactions);
 
   Widget _buildPage(AnimePalette palette) => SingleChildScrollView(
@@ -1461,9 +1518,9 @@ class _PlayerPageState extends State<PlayerPage> {
   );
 
   Widget _buildTopBar(AnimePalette palette) {
-    final title = _media?.title ?? 'Player';
-    final apiOk = _episodes.isNotEmpty || _media != null;
     final party = widget.partyRoom;
+    final title = _media?.title ?? party?.animeTitle ?? 'Player';
+    final apiOk = _episodes.isNotEmpty || _media != null;
     final label = party != null
         ? 'Watch party · ${partyCode(party.code)}'
         : 'Episode ${_episode.toString().padLeft(2, '0')}';
@@ -1511,57 +1568,222 @@ class _PlayerPageState extends State<PlayerPage> {
             ],
           ),
         ),
-        const SizedBox(width: 12),
-        Tooltip(
-          message: 'Streaming API · ${_api.baseUrl}',
-          child: Container(
-            height: 31,
-            padding: const EdgeInsets.symmetric(horizontal: 11),
-            decoration: BoxDecoration(
-              color: palette.surface2,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: palette.border),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: apiOk ? const Color(0xFF6EE7A8) : palette.danger,
+        if (!_partyWaiting) ...[
+          const SizedBox(width: 12),
+          Tooltip(
+            message: 'Streaming API · ${_api.baseUrl}',
+            child: Container(
+              height: 31,
+              padding: const EdgeInsets.symmetric(horizontal: 11),
+              decoration: BoxDecoration(
+                color: palette.surface2,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: palette.border),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: apiOk ? const Color(0xFF6EE7A8) : palette.danger,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 7),
-                Text(
-                  apiOk ? 'API online' : 'API offline',
-                  style: TextStyle(
-                    color: palette.textMuted,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
+                  const SizedBox(width: 7),
+                  Text(
+                    apiOk ? 'API online' : 'API offline',
+                    style: TextStyle(
+                      color: palette.textMuted,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-        const SizedBox(width: 10),
-        _SoftButton(
-          palette: palette,
-          icon: Icons.fullscreen_rounded,
-          label: 'Fullscreen',
-          onTap: _toggleFullscreen,
-        ),
-        if (!_partyGuest) ...[
           const SizedBox(width: 10),
           _SoftButton(
             palette: palette,
-            icon: Icons.video_library_outlined,
-            label: 'Episodes',
-            onTap: () => setState(() => _drawerOpen = true),
+            icon: Icons.fullscreen_rounded,
+            label: 'Fullscreen',
+            onTap: _toggleFullscreen,
           ),
+          if (!_partyGuest) ...[
+            const SizedBox(width: 10),
+            _SoftButton(
+              palette: palette,
+              icon: Icons.video_library_outlined,
+              label: 'Episodes',
+              onTap: () => setState(() => _drawerOpen = true),
+            ),
+          ],
         ],
       ],
+    );
+  }
+
+  /// The pre-show stage: a softly blurred cover with only the room's state,
+  /// title and episode, sharing the live player's frame and page around it.
+  Widget _buildPartyWaitingStage(AnimePalette palette) {
+    final room = widget.partyRoom!;
+    final cover = room.coverUrl.isNotEmpty
+        ? room.coverUrl
+        : (_media?.coverImage ?? '');
+    final scheduled = room.isScheduled;
+    final start = room.startAt;
+    final remaining = scheduled && start != null
+        ? start.difference(DateTime.now())
+        : null;
+    final passed = remaining != null && remaining <= Duration.zero;
+    final statusLabel = scheduled
+        ? (passed ? 'Starting soon' : 'Starts in ${partyCountdown(remaining!)}')
+        : 'Waiting for host';
+    final statusTone = scheduled ? palette.star : palette.accent;
+    return AspectRatio(
+      aspectRatio: 16 / 9,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: ColoredBox(
+          color: const Color(0xFF070A10),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (cover.isNotEmpty)
+                ImageFiltered(
+                  imageFilter: ImageFilter.blur(
+                    sigmaX: 28,
+                    sigmaY: 28,
+                    tileMode: TileMode.clamp,
+                  ),
+                  child: Transform.scale(
+                    scale: 1.2,
+                    child: Image.network(
+                      cover,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) =>
+                          const ColoredBox(color: Color(0xFF070A10)),
+                    ),
+                  ),
+                ),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0x9905080E),
+                      Color(0xB8070A10),
+                      Color(0xE6070A10),
+                    ],
+                  ),
+                ),
+              ),
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 32),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color: statusTone,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              statusLabel,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.1,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Text(
+                        room.animeTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 28,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.6,
+                          height: 1.18,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Episode ${room.episode}'
+                        '${room.episodeTotal != null ? ' of ${room.episodeTotal}' : ''}'
+                        '  ·  Hosted by ${room.hostName}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.66),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      if (scheduled &&
+                          start != null &&
+                          remaining != null &&
+                          !passed) ...[
+                        const SizedBox(height: 16),
+                        Text(
+                          partyCountdown(remaining),
+                          style: TextStyle(
+                            color: palette.star,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.4,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Starts ${partyStartLabel(start)}',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.56),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              if (widget.partyOverlay != null)
+                Positioned.fill(
+                  child: IgnorePointer(child: widget.partyOverlay!),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -1570,6 +1792,7 @@ class _PlayerPageState extends State<PlayerPage> {
     required bool theatre,
     bool fullscreen = false,
   }) {
+    if (_partyWaiting) return _buildPartyWaitingStage(palette);
     final immersive = theatre || fullscreen;
     final stage = ClipRRect(
       borderRadius: BorderRadius.circular(immersive ? 0 : 14),
@@ -2288,21 +2511,30 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget _buildMeta(AnimePalette palette) {
     final media = _media;
     final party = widget.partyRoom;
-    final facts = <String>[
+    final waiting = _partyWaiting;
+    final mediaFacts = <String>[
       if (media?.year != null) '${media!.year}',
       if (media?.format.isNotEmpty == true) media!.format,
       if ((media?.episodes ?? 0) > 0) '${media!.episodes} episodes',
       if ((media?.duration ?? 0) > 0) '${media!.duration}m',
       if (media?.status.isNotEmpty == true) media!.status.toLowerCase(),
     ];
+    final cover = (media?.coverImage.isNotEmpty ?? false)
+        ? media!.coverImage
+        : (party?.coverUrl ?? '');
+    final title =
+        media?.title ??
+        party?.animeTitle ??
+        (_mediaError == null ? 'Loading…' : 'Anime #$_mediaId');
+    final shownEpisode = waiting ? (party?.episode ?? _episode) : _episode;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (media != null && media.coverImage.isNotEmpty)
+        if (cover.isNotEmpty)
           ClipRRect(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             child: Image.network(
-              media.coverImage,
+              cover,
               width: 136,
               height: 204,
               fit: BoxFit.cover,
@@ -2320,7 +2552,7 @@ class _PlayerPageState extends State<PlayerPage> {
             height: 204,
             decoration: BoxDecoration(
               color: palette.surface2,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(14),
             ),
             child: Icon(Icons.movie_outlined, color: palette.textMuted),
           ),
@@ -2343,8 +2575,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 ),
               const SizedBox(height: 5),
               Text(
-                media?.title ??
-                    (_mediaError == null ? 'Loading…' : 'Anime #$_mediaId'),
+                title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -2361,18 +2592,21 @@ class _PlayerPageState extends State<PlayerPage> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  for (final fact in facts) ...[
+                  for (var index = 0; index < mediaFacts.length; index++) ...[
+                    if (index > 0)
+                      Text('·', style: TextStyle(color: palette.borderStrong)),
                     Text(
-                      fact,
+                      mediaFacts[index],
                       style: TextStyle(
                         color: palette.textSecondary,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    Text('·', style: TextStyle(color: palette.borderStrong)),
                   ],
-                  if ((media?.score ?? 0) > 0)
+                  if ((media?.score ?? 0) > 0) ...[
+                    if (mediaFacts.isNotEmpty)
+                      Text('·', style: TextStyle(color: palette.borderStrong)),
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -2388,8 +2622,11 @@ class _PlayerPageState extends State<PlayerPage> {
                         ),
                       ],
                     ),
+                  ],
+                  if (mediaFacts.isNotEmpty || (media?.score ?? 0) > 0)
+                    Text('·', style: TextStyle(color: palette.borderStrong)),
                   Text(
-                    'Episode $_episode',
+                    'Episode $shownEpisode',
                     style: TextStyle(
                       color: palette.accent,
                       fontSize: 12,
@@ -2398,7 +2635,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   ),
                 ],
               ),
-              if (_mediaError != null) ...[
+              if (_mediaError != null && !waiting) ...[
                 const SizedBox(height: 8),
                 Text(
                   'AniList metadata unavailable · $_mediaError',
@@ -2409,8 +2646,10 @@ class _PlayerPageState extends State<PlayerPage> {
                 const SizedBox(height: 10),
                 _buildPartyFacts(palette, party),
               ],
-              const SizedBox(height: 18),
-              if (!_partyGuest) _buildPlayerOptions(palette),
+              if (!_partyGuest && !waiting) ...[
+                const SizedBox(height: 18),
+                _buildPlayerOptions(palette),
+              ],
             ],
           ),
         ),
@@ -2422,14 +2661,16 @@ class _PlayerPageState extends State<PlayerPage> {
   /// code, host and watch count stay out of here: the code is in the room
   /// header and the online count is in live chat.
   Widget _buildPartyFacts(AnimePalette palette, PartyRoom room) {
+    final waitingLabel = room.isScheduled ? 'Scheduled' : 'Waiting for host';
+    final waitingTone = room.isScheduled ? palette.star : palette.accent;
     return Wrap(
       spacing: 8,
       runSpacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         PartyTag(
-          text: room.hasStarted ? 'Live now' : 'Waiting for host',
-          tone: room.hasStarted ? const Color(0xFF6EE7A8) : palette.accent,
+          text: room.hasStarted ? 'Live now' : waitingLabel,
+          tone: room.hasStarted ? const Color(0xFF6EE7A8) : waitingTone,
         ),
         PartyTag(
           text: room.publicRoom ? 'Public' : 'Private',

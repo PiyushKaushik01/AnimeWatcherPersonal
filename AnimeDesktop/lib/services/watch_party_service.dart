@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/anime_media.dart';
 import '../models/profile.dart';
+import 'supabase_auth.dart';
 import 'supabase_client.dart';
 
 /// Where a room is in its life.
@@ -260,11 +261,11 @@ class PartyLobby {
 
 /// Watch party over Supabase REST and database functions.
 ///
-/// A room is a row in `party_rooms`. Host-only changes (playback, episode,
-/// visibility, start time, ending, promoting or removing viewers) go through
-/// the `party_*` functions in `supabase/watch_party_rooms.sql`, so a guest's
-/// app cannot take over the room with a plain table write. Presence, chat and
-/// reactions use `party_members`, `party_messages` and `party_reactions`.
+/// A room is a row in `party_rooms`. Identity comes from the signed-in
+/// Supabase session: every `party_*` function in
+/// `supabase/watch_party_rooms.sql` checks `auth.uid()` on the server, and
+/// direct table writes are revoked. Presence, chat and reactions live in
+/// `party_members`, `party_messages` and `party_reactions`.
 class WatchPartyService extends ChangeNotifier {
   WatchPartyService._();
 
@@ -332,10 +333,13 @@ class WatchPartyService extends ChangeNotifier {
 
   bool get missingRoom => _ended && _info == null;
 
+  /// The verified Supabase user id of the active profile.
+  String get _selfId => supabaseAuth.userId;
+
   bool get isHost {
     final info = _info;
-    final me = _me;
-    return info != null && me != null && info.hostProfileId == me.id;
+    final uid = _selfId;
+    return info != null && uid.isNotEmpty && info.hostProfileId == uid;
   }
 
   int get onlineCount => _members.where((member) => member.isOnline).length;
@@ -356,6 +360,9 @@ class WatchPartyService extends ChangeNotifier {
         viewerCounts: {},
       );
     }
+    supabaseAuth.useProfile(profile.id);
+    await supabaseAuth.ensureSession();
+    final uid = _selfId;
     final liveRows = await _remote.select(
       'party_rooms',
       query: {
@@ -381,15 +388,17 @@ class WatchPartyService extends ChangeNotifier {
         'limit': '12',
       },
     );
-    final membership = await _remote.select(
-      'party_members',
-      query: {
-        'select': 'room',
-        'profile_id': 'eq.${profile.id}',
-        'order': 'last_seen.desc',
-        'limit': '60',
-      },
-    );
+    final membership = uid.isEmpty
+        ? const <Map<String, dynamic>>[]
+        : await _remote.select(
+            'party_members',
+            query: {
+              'select': 'room',
+              'profile_id': 'eq.$uid',
+              'order': 'last_seen.desc',
+              'limit': '60',
+            },
+          );
     final codes = <String>{
       for (final row in membership)
         if ((row['room'] as String? ?? '').isNotEmpty) row['room'] as String,
@@ -433,21 +442,29 @@ class WatchPartyService extends ChangeNotifier {
   }
 
   /// Ended rooms show how many viewers took part, not how many are online now.
-  Future<Map<String, int>> _memberCounts(Set<String> codes) async {
+  Future<Map<String, int>> _memberCounts(Set<String> codes) =>
+      _partyCounts(codes, onlineOnly: false);
+
+  Future<Map<String, int>> _viewerCounts(Set<String> codes) =>
+      _partyCounts(codes, onlineOnly: true);
+
+  Future<Map<String, int>> _partyCounts(
+    Set<String> codes, {
+    required bool onlineOnly,
+  }) async {
     if (codes.isEmpty) return <String, int>{};
-    final rows = await _remote.select(
-      'party_members',
-      query: {
-        'select': 'room',
-        'room': 'in.(${codes.join(',')})',
-        'limit': '2000',
-      },
-    );
+    final result = await _remote.rpc('party_member_counts', {
+      'p_codes': codes.toList(),
+      'p_online_only': onlineOnly,
+    });
+    final rows = result['result'];
     final counts = <String, int>{};
+    if (rows is! List) return counts;
     for (final row in rows) {
+      if (row is! Map) continue;
       final code = row['room'] as String? ?? '';
       if (code.isEmpty) continue;
-      counts[code] = (counts[code] ?? 0) + 1;
+      counts[code] = _asInt(row['viewers']);
     }
     return counts;
   }
@@ -473,36 +490,31 @@ class WatchPartyService extends ChangeNotifier {
     notifyListeners();
     final title = name.trim().isEmpty ? media.title : name.trim();
     try {
+      supabaseAuth.useProfile(profile.id);
       var code = '';
       for (var attempt = 0; attempt < 6 && code.isEmpty; attempt++) {
         final candidate = _newCode();
-        try {
-          final now = DateTime.now().toUtc().toIso8601String();
-          await _remote.insert('party_rooms', {
-            'code': candidate,
-            'name': title.length > 80 ? title.substring(0, 80) : title,
-            'visibility': publicRoom ? 'public' : 'code',
-            'host_profile_id': profile.id,
-            'host_name': profile.name,
-            'anime_id': media.id,
-            'anime_title': media.title,
-            'cover_url': media.coverImage,
-            'episode': max(1, episode),
-            'episode_total': episodeTotal,
-            'position_ms': 0,
-            'playing': false,
-            'state_at': now,
-            'updated_at': now,
-            'status': startAt == null
-                ? PartyRoomStatus.live.wire
-                : PartyRoomStatus.scheduled.wire,
-            'start_at': startAt?.toUtc().toIso8601String(),
-            'started_at': null,
-          });
-          code = candidate;
-        } on SupabaseException catch (error) {
-          // 409 means the random code is taken; try another.
-          if (!error.message.contains('409')) rethrow;
+        final result = await _remote.rpc('party_create_room', {
+          'p_code': candidate,
+          'p_name': title.length > 80 ? title.substring(0, 80) : title,
+          'p_visibility': publicRoom ? 'public' : 'code',
+          'p_anime_id': media.id,
+          'p_anime_title': media.title,
+          'p_cover_url': media.coverImage,
+          'p_episode': max(1, episode),
+          'p_episode_total': episodeTotal,
+          'p_start_at': startAt?.toUtc().toIso8601String(),
+          'p_display_name': profile.name,
+        });
+        if (result['ok'] == true) {
+          code = result['code'] as String? ?? candidate;
+          break;
+        }
+        if (result['error'] != 'taken') {
+          _joining = false;
+          final failure = _rpcFailure(result);
+          notifyListeners();
+          return failure ?? 'The room could not be created. Try again.';
         }
       }
       if (code.isEmpty) {
@@ -511,12 +523,7 @@ class WatchPartyService extends ChangeNotifier {
         return 'Could not reserve a room code. Try again.';
       }
       _joining = false;
-      return await join(
-        room: code,
-        profile: profile,
-        avatarBytes: avatarBytes,
-        created: true,
-      );
+      return await join(room: code, profile: profile, avatarBytes: avatarBytes);
     } on Object catch (error) {
       _joining = false;
       _error = friendlyError(error);
@@ -529,7 +536,6 @@ class WatchPartyService extends ChangeNotifier {
     required String room,
     required AppProfile profile,
     List<int>? avatarBytes,
-    bool created = false,
   }) async {
     if (!configured) return 'Watch party needs an internet connection.';
     final code = cleanRoomCode(room);
@@ -545,17 +551,16 @@ class WatchPartyService extends ChangeNotifier {
     _removed = false;
     notifyListeners();
     try {
+      supabaseAuth.useProfile(profile.id);
       var avatarUrl = profile.avatarUrl;
       if (avatarBytes != null && avatarBytes.isNotEmpty) {
-        final uploaded = await _uploadAvatar(code, profile.id, avatarBytes);
+        final uploaded = await _uploadAvatar(avatarBytes);
         if (uploaded != null) avatarUrl = uploaded;
       }
       final result = await _remote.rpc('party_join', {
         'p_room': code,
-        'p_profile_id': profile.id,
         'p_display_name': profile.name,
         'p_avatar_url': avatarUrl,
-        'p_created': created,
       });
       final failure = _rpcFailure(result);
       if (failure != null) {
@@ -611,12 +616,9 @@ class WatchPartyService extends ChangeNotifier {
     if (code.isEmpty || me == null) return;
     try {
       if (wasHost && closeRoom) {
-        await _remote.rpc('party_end_room', {'p_room': code, 'p_actor': me.id});
+        await _remote.rpc('party_end_room', {'p_room': code});
       } else {
-        await _remote.rpc('party_leave', {
-          'p_room': code,
-          'p_profile_id': me.id,
-        });
+        await _remote.rpc('party_leave', {'p_room': code});
       }
     } on Object {
       // Presence and ended rooms expire on their own if this call fails.
@@ -630,10 +632,7 @@ class WatchPartyService extends ChangeNotifier {
     if (!_joined || me == null) return 'Join a room first.';
     final code = _room;
     try {
-      final result = await _remote.rpc('party_end_room', {
-        'p_room': code,
-        'p_actor': me.id,
-      });
+      final result = await _remote.rpc('party_end_room', {'p_room': code});
       final failure = _rpcFailure(result);
       if (failure != null) return failure;
       _markEnded(code);
@@ -686,11 +685,7 @@ class WatchPartyService extends ChangeNotifier {
     final me = _me;
     if (!_joined || me == null) return 'Join a room first.';
     try {
-      final result = await _remote.rpc(function, {
-        'p_room': _room,
-        'p_actor': me.id,
-        ...params,
-      });
+      final result = await _remote.rpc(function, {'p_room': _room, ...params});
       final failure = _rpcFailure(result);
       if (failure != null) return failure;
       // Refresh directly rather than through the poll timer's guard so the UI
@@ -736,7 +731,6 @@ class WatchPartyService extends ChangeNotifier {
     try {
       final result = await _remote.rpc('party_set_playback', {
         'p_room': info.code,
-        'p_actor': _me!.id,
         'p_position_ms': position.inMilliseconds,
         'p_playing': playing,
         'p_episode': episode,
@@ -757,13 +751,15 @@ class WatchPartyService extends ChangeNotifier {
     final profile = _me;
     if (profile == null) return null;
     try {
-      await _remote.insert('party_messages', {
-        'room': _room,
-        'profile_id': profile.id,
-        'display_name': profile.name,
-        'avatar_url': _avatarFor(profile),
-        'body': body.length > 1000 ? body.substring(0, 1000) : body,
+      final result = await _remote.rpc('party_send_message', {
+        'p_room': _room,
+        'p_body': body.length > 1000 ? body.substring(0, 1000) : body,
       });
+      final failure = _rpcFailure(result);
+      if (failure != null) {
+        _setError(failure);
+        return failure;
+      }
       await _pollChat();
       return null;
     } on Object catch (error) {
@@ -787,7 +783,6 @@ class WatchPartyService extends ChangeNotifier {
     try {
       await _remote.rpc('party_heartbeat', {
         'p_room': _room,
-        'p_profile_id': me.id,
         'p_typing': false,
         'p_clear_typing': true,
         'p_avatar_url': _avatarFor(me),
@@ -803,7 +798,6 @@ class WatchPartyService extends ChangeNotifier {
     try {
       final result = await _remote.rpc('party_send_reaction', {
         'p_room': _room,
-        'p_profile_id': me.id,
         'p_emoji': emoji,
       });
       final failure = _rpcFailure(result);
@@ -815,30 +809,6 @@ class WatchPartyService extends ChangeNotifier {
       _setError(message);
       return message;
     }
-  }
-
-  Future<Map<String, int>> _viewerCounts(Set<String> codes) async {
-    if (codes.isEmpty) return <String, int>{};
-    final onlineSince = DateTime.now()
-        .toUtc()
-        .subtract(const Duration(seconds: 15))
-        .toIso8601String();
-    final rows = await _remote.select(
-      'party_members',
-      query: {
-        'select': 'room,profile_id,last_seen',
-        'room': 'in.(${codes.join(',')})',
-        'last_seen': 'gt.$onlineSince',
-        'limit': '2000',
-      },
-    );
-    final counts = <String, int>{};
-    for (final row in rows) {
-      final code = row['room'] as String? ?? '';
-      if (code.isEmpty) continue;
-      counts[code] = (counts[code] ?? 0) + 1;
-    }
-    return counts;
   }
 
   void _startTimers() {
@@ -938,7 +908,7 @@ class WatchPartyService extends ChangeNotifier {
           'limit': '300',
         },
       );
-      final me = _me;
+      final selfId = _selfId;
       final hostId = _info?.hostProfileId ?? '';
       final members = <PartyMember>[
         for (final row in memberRows)
@@ -947,7 +917,9 @@ class WatchPartyService extends ChangeNotifier {
             name: row['display_name'] as String? ?? 'Guest',
             avatarUrl: row['avatar_url'] as String? ?? '',
             lastSeen: _parseDate(row['last_seen']),
-            isSelf: me != null && (row['profile_id'] as String? ?? '') == me.id,
+            isSelf:
+                selfId.isNotEmpty &&
+                (row['profile_id'] as String? ?? '') == selfId,
             isHost:
                 (row['profile_id'] as String? ?? '') == hostId ||
                 row['role'] == 'host',
@@ -971,7 +943,9 @@ class WatchPartyService extends ChangeNotifier {
             avatarUrl: row['avatar_url'] as String? ?? '',
             body: row['body'] as String? ?? '',
             createdAt: _parseDate(row['created_at']),
-            isSelf: me != null && (row['profile_id'] as String? ?? '') == me.id,
+            isSelf:
+                selfId.isNotEmpty &&
+                (row['profile_id'] as String? ?? '') == selfId,
             system: row['system'] == true,
           ),
       ];
@@ -1061,7 +1035,6 @@ class WatchPartyService extends ChangeNotifier {
     try {
       final result = await _remote.rpc('party_heartbeat', {
         'p_room': _room,
-        'p_profile_id': me.id,
         'p_typing': _typing,
         'p_clear_typing': false,
         'p_avatar_url': _avatarFor(me),
@@ -1144,15 +1117,13 @@ class WatchPartyService extends ChangeNotifier {
   String _avatarFor(AppProfile profile) =>
       _presenceAvatar.isNotEmpty ? _presenceAvatar : profile.avatarUrl;
 
-  Future<String?> _uploadAvatar(
-    String roomCode,
-    String profileId,
-    List<int> bytes,
-  ) async {
+  Future<String?> _uploadAvatar(List<int> bytes) async {
     try {
+      final session = await supabaseAuth.ensureSession();
+      if (session == null) return null;
       return await _remote.uploadImage(
         'avatars',
-        'party/$roomCode/$profileId.png',
+        '${session.userId}/party.png',
         bytes,
       );
     } on Object {
@@ -1163,6 +1134,14 @@ class WatchPartyService extends ChangeNotifier {
   static String? _rpcFailure(Map<String, dynamic> result) {
     if (result['ok'] == true) return null;
     return switch (result['error'] as String? ?? '') {
+      'not_authenticated' =>
+        'The app could not confirm who you are. Check the Supabase SQL '
+            'files are up to date and anonymous sign-in is enabled, then try '
+            'again.',
+      'taken' => 'That room code is already in use. Try another code.',
+      'bad_code' => 'Enter a room code made of letters and numbers.',
+      'bad_anime' => 'That title could not be used to create a room.',
+      'bad_body' => 'Type a message before sending.',
       'missing' => 'That room no longer exists. Ask the host for a new code.',
       'ended' => 'The host ended this party.',
       'removed' => 'You were removed from this room.',
@@ -1240,6 +1219,7 @@ class WatchPartyService extends ChangeNotifier {
       return 'Could not reach the watch party server. Check your connection '
           'and try again.';
     }
+    if (error is SupabaseAuthException) return text;
     if (error is! SupabaseException || text.isEmpty) {
       return 'Something went wrong with the watch party. Try again.';
     }

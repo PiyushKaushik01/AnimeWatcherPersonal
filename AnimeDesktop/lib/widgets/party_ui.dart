@@ -83,7 +83,7 @@ class PartyGlassCard extends StatelessWidget {
     required this.child,
     this.padding = const EdgeInsets.all(18),
     this.color,
-    this.radius = 14,
+    this.radius = 18,
     this.borderColor,
     super.key,
   });
@@ -103,6 +103,13 @@ class PartyGlassCard extends StatelessWidget {
         color: color ?? p.surface1,
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(color: borderColor ?? p.border),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x24000000),
+            blurRadius: 24,
+            offset: Offset(0, 10),
+          ),
+        ],
       ),
       child: child,
     );
@@ -152,20 +159,14 @@ class PartySegmented<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.animePalette;
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: p.surface2,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: p.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final segment in segments)
-            _segment(context, p, segment, segment.value == value),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var index = 0; index < segments.length; index++) ...[
+          if (index > 0) const SizedBox(width: 3),
+          _segment(context, p, segments[index], segments[index].value == value),
         ],
-      ),
+      ],
     );
   }
 
@@ -177,20 +178,12 @@ class PartySegmented<T> extends StatelessWidget {
   ) {
     return Material(
       color: selected ? p.accentSoft : Colors.transparent,
-      borderRadius: BorderRadius.circular(7),
+      borderRadius: BorderRadius.circular(999),
       child: InkWell(
         onTap: () => onChanged(segment.value),
-        borderRadius: BorderRadius.circular(7),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(7),
-            border: Border.all(
-              color: selected
-                  ? p.accent.withValues(alpha: 0.35)
-                  : Colors.transparent,
-            ),
-          ),
+        borderRadius: BorderRadius.circular(999),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6.5),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -203,14 +196,14 @@ class PartySegmented<T> extends StatelessWidget {
                 ),
               ),
               if (segment.count != null) ...[
-                const SizedBox(width: 6),
+                const SizedBox(width: 5),
                 Text(
                   '${segment.count}',
                   style: TextStyle(
                     color: selected
-                        ? p.accent.withValues(alpha: 0.85)
+                        ? p.accent.withValues(alpha: 0.8)
                         : p.textMuted,
-                    fontSize: 11,
+                    fontSize: 10.5,
                     fontWeight: FontWeight.w600,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -293,13 +286,12 @@ class _PartyStatusBadgeState extends State<PartyStatusBadge>
         : label;
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: widget.compact ? 7 : 8,
-        vertical: widget.compact ? 3 : 4,
+        horizontal: widget.compact ? 8 : 10,
+        vertical: widget.compact ? 3 : 4.5,
       ),
       decoration: BoxDecoration(
-        color: tone.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: tone.withValues(alpha: 0.2)),
+        color: tone.withValues(alpha: 0.13),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -308,18 +300,18 @@ class _PartyStatusBadgeState extends State<PartyStatusBadge>
             FadeTransition(
               opacity: Tween<double>(begin: 0.35, end: 1).animate(_pulse),
               child: Container(
-                width: 5,
-                height: 5,
+                width: 5.5,
+                height: 5.5,
                 decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
               ),
             )
           else
             Container(
-              width: 5,
-              height: 5,
+              width: 5.5,
+              height: 5.5,
               decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
             ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 5.5),
           Text(
             text,
             style: TextStyle(
@@ -350,13 +342,12 @@ class PartyTag extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: EdgeInsets.symmetric(
-      horizontal: compact ? 6 : 8,
-      vertical: compact ? 2.5 : 3,
+      horizontal: compact ? 8 : 10,
+      vertical: compact ? 3 : 4,
     ),
     decoration: BoxDecoration(
-      color: tone.withValues(alpha: 0.11),
-      borderRadius: BorderRadius.circular(6),
-      border: Border.all(color: tone.withValues(alpha: 0.18)),
+      color: tone.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(999),
     ),
     child: Text(
       text,
@@ -396,7 +387,7 @@ class PartyAvatar extends StatelessWidget {
         shape: BoxShape.circle,
         color: p.accentSoft,
         border: Border.all(
-          color: highlighted ? p.accent : p.borderStrong,
+          color: highlighted ? p.accent : p.border,
           width: highlighted ? 1.4 : 1,
         ),
       ),
@@ -449,7 +440,7 @@ class PartyEmptyState extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(24, 28, 24, 28),
       decoration: BoxDecoration(
         color: p.surface1,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: p.border),
       ),
       child: Column(

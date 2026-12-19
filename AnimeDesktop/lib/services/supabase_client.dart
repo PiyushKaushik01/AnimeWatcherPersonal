@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../config/app_config.dart';
+import 'supabase_auth.dart';
 
 /// A refused or failed Supabase request with a message that can be shown to a
 /// person instead of a JSON body.
@@ -17,15 +18,19 @@ class SupabaseException implements Exception {
 
 /// Minimal Supabase REST/Storage client.
 ///
-/// The anon key is public by design, so it ships in the build ([AppConfig]).
-/// Every table the app touches is protected by row-level security.
+/// The publishable key is public by design, so it ships in the build
+/// ([AppConfig]). It only selects the project; every request is signed with a
+/// Supabase Auth access token for the active profile, and row-level security
+/// checks `auth.uid()` on the server.
 class SupabaseClient {
-  SupabaseClient({String? url, String? key})
+  SupabaseClient({String? url, String? key, SupabaseAuth? auth})
     : _url = _cleanUrl(url ?? AppConfig.supabaseUrl),
-      _key = (key ?? AppConfig.supabaseAnonKey).trim();
+      _key = (key ?? AppConfig.supabaseAnonKey).trim(),
+      _auth = auth ?? supabaseAuth;
 
   final String _url;
   final String _key;
+  final SupabaseAuth _auth;
 
   final HttpClient _client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 12);
@@ -100,7 +105,7 @@ class SupabaseClient {
     final request = await _client.postUrl(
       Uri.parse('$_url/functions/v1/$name'),
     );
-    _headers(request);
+    _headers(request, token: await _token());
     request.headers.contentType = ContentType.json;
     request.write(jsonEncode(body));
     final response = await request.close().timeout(const Duration(seconds: 30));
@@ -125,7 +130,7 @@ class SupabaseClient {
         .join('/');
     final uri = Uri.parse('$_url/storage/v1/object/$bucket/$segments');
     final request = await _client.putUrl(uri);
-    _headers(request);
+    _headers(request, token: await _token());
     request.headers
       ..set('x-upsert', 'true')
       ..set(HttpHeaders.contentTypeHeader, contentType);
@@ -162,7 +167,7 @@ class SupabaseClient {
       'PATCH' => await _client.openUrl('PATCH', uri),
       _ => await _client.postUrl(uri),
     };
-    _headers(request, prefer: prefer);
+    _headers(request, token: await _token(), prefer: prefer);
     if (body != null) {
       request.headers.contentType = ContentType.json;
       request.write(jsonEncode(body));
@@ -175,13 +180,30 @@ class SupabaseClient {
     return text;
   }
 
-  HttpClientRequest _headers(HttpClientRequest request, {String? prefer}) {
+  /// Signs the request as the active profile. Without a session the request
+  /// would be anonymous, which no table or RPC accepts any more.
+  Future<String?> _token() async {
+    try {
+      return await _auth.accessToken();
+    } on SupabaseAuthException catch (error) {
+      throw SupabaseException(error.message);
+    }
+  }
+
+  HttpClientRequest _headers(
+    HttpClientRequest request, {
+    String? token,
+    String? prefer,
+  }) {
     request.headers
       ..set('apikey', _key)
       ..set(HttpHeaders.acceptHeader, 'application/json');
-    // Legacy JWT keys are sent as a bearer token too. The newer
-    // `sb_publishable_…` keys are only valid in the apikey header.
-    if (_key.startsWith('eyJ')) {
+    // The publishable key only selects the project. Identity comes from the
+    // signed-in session; legacy JWT keys are still accepted as a fallback.
+    final bearer = (token ?? '').trim();
+    if (bearer.isNotEmpty) {
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearer');
+    } else if (_key.startsWith('eyJ')) {
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_key');
     }
     if (prefer != null) request.headers.set('Prefer', prefer);
@@ -205,7 +227,8 @@ class SupabaseClient {
         detail.contains('no function matches');
     final hint = switch (status) {
       401 || 403 =>
-        'The server rejected this build\'s key. Check the Supabase project settings.',
+        'The server did not accept this session. Check the Supabase SQL files '
+            'are up to date and that anonymous sign-in is enabled.',
       404 when function =>
         'The AniList sign-in helper is not deployed yet. Deploy '
             'supabase/functions/anilist-token in Supabase.',

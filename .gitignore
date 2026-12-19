@@ -21,3 +21,6 @@ docs/frontend-reference/
 
 # Supabase CLI local cache
 supabase/.temp/
+
+# Portable build tools downloaded by installer\build-installer.ps1
+installer/.tools/

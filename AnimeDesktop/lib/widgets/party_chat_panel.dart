@@ -15,7 +15,7 @@ enum _MemberAction { makeHost, remove }
 class PartyChatPanel extends StatefulWidget {
   const PartyChatPanel({this.reactions, super.key});
 
-  /// Optional reaction controls floated directly above the message box.
+  /// Optional reaction controls shown directly above the message box.
   final Widget? reactions;
 
   @override
@@ -55,8 +55,9 @@ class _PartyChatPanelState extends State<PartyChatPanel> {
 
   void _onScroll() {
     if (!_scroll.hasClients) return;
+    // The list is reversed, so the newest message sits at minScrollExtent.
     final atBottom =
-        _scroll.position.maxScrollExtent - _scroll.position.pixels < 90;
+        _scroll.position.pixels - _scroll.position.minScrollExtent < 48;
     if (atBottom != _atBottom) {
       _atBottom = atBottom;
     }
@@ -91,7 +92,7 @@ class _PartyChatPanelState extends State<PartyChatPanel> {
 
   void _scrollToBottom({bool animate = false}) {
     if (!_scroll.hasClients) return;
-    final target = _scroll.position.maxScrollExtent;
+    final target = _scroll.position.minScrollExtent;
     if (animate) {
       _scroll.animateTo(
         target,
@@ -190,18 +191,29 @@ class _PartyChatPanelState extends State<PartyChatPanel> {
     final messages = party.messages;
     final members = party.members;
     final typing = _typingLabel;
+    // A lifted, translucent shell that stays quiet over the page background.
+    final fill = Color.alphaBlend(
+      p.text.withValues(alpha: 0.035),
+      p.surface1.withValues(alpha: 0.88),
+    );
 
     return Container(
       decoration: BoxDecoration(
-        color: p.surface1,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: p.border),
+        color: fill,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x26000000),
+            blurRadius: 30,
+            offset: Offset(0, 14),
+          ),
+        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+            padding: const EdgeInsets.fromLTRB(12, 12, 16, 8),
             child: Row(
               children: [
                 PartySegmented<_PanelTab>(
@@ -228,8 +240,8 @@ class _PartyChatPanelState extends State<PartyChatPanel> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
-                        width: 6,
-                        height: 6,
+                        width: 5.5,
+                        height: 5.5,
                         decoration: const BoxDecoration(
                           color: Color(0xFF6EE7A8),
                           shape: BoxShape.circle,
@@ -240,7 +252,7 @@ class _PartyChatPanelState extends State<PartyChatPanel> {
                         '${party.onlineCount} watching',
                         style: TextStyle(
                           color: p.textMuted,
-                          fontSize: 12,
+                          fontSize: 11.5,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -249,10 +261,9 @@ class _PartyChatPanelState extends State<PartyChatPanel> {
               ],
             ),
           ),
-          Divider(height: 1, color: p.border),
           Expanded(
             child: _tab == _PanelTab.chat
-                ? _buildChat(p, party, messages, typing)
+                ? _buildChat(context, p, messages, typing)
                 : _buildWatching(p, party, members),
           ),
         ],
@@ -261,8 +272,8 @@ class _PartyChatPanelState extends State<PartyChatPanel> {
   }
 
   Widget _buildChat(
+    BuildContext context,
     AnimePalette p,
-    WatchPartyService party,
     List<PartyMessage> messages,
     String typing,
   ) {
@@ -270,114 +281,85 @@ class _PartyChatPanelState extends State<PartyChatPanel> {
     return Column(
       children: [
         Expanded(
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: messages.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.forum_outlined,
-                                size: 24,
-                                color: p.textMuted,
-                              ),
-                              const SizedBox(height: 9),
-                              Text(
-                                'No messages yet. Say hello.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: p.textMuted,
-                                  fontSize: 12.5,
-                                ),
-                              ),
-                            ],
+          child: messages.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: p.text.withValues(alpha: 0.05),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.forum_outlined,
+                            size: 19,
+                            color: p.textMuted,
                           ),
                         ),
-                      )
-                    : ListView.builder(
-                        controller: _scroll,
-                        padding: EdgeInsets.fromLTRB(
-                          12,
-                          12,
-                          12,
-                          reactionBar == null ? 8 : 64,
-                        ),
-                        itemCount: messages.length,
-                        itemBuilder: (context, index) => Padding(
-                          padding: const EdgeInsets.only(bottom: 9),
-                          child: _MessageRow(
-                            palette: p,
-                            message: messages[index],
+                        const SizedBox(height: 12),
+                        Text(
+                          'No messages yet.\nSay hello.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: p.textMuted,
+                            fontSize: 12.5,
+                            height: 1.45,
                           ),
                         ),
-                      ),
-              ),
-              // Reactions float just above the message box, fading over the
-              // bottom of the conversation.
-              if (reactionBar != null)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          p.surface1.withValues(alpha: 0),
-                          p.surface1.withValues(alpha: 0.94),
-                          p.surface1,
-                        ],
-                        stops: const [0, 0.6, 1],
-                      ),
+                      ],
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 18, bottom: 2),
-                      child: Center(child: reactionBar),
+                  ),
+                )
+              : ListView.builder(
+                  controller: _scroll,
+                  reverse: true,
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                  itemCount: messages.length,
+                  itemBuilder: (context, index) => Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _MessageRow(
+                      palette: p,
+                      message: messages[messages.length - 1 - index],
                     ),
                   ),
                 ),
-            ],
-          ),
         ),
         if (typing.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-            child: Text(
-              '$typing…',
-              style: TextStyle(
-                color: p.accent,
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        if (_unread > 0 && !_atBottom && _tab == _PanelTab.chat)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: TextButton.icon(
-              onPressed: () => _scrollToBottom(animate: true),
-              icon: const Icon(Icons.arrow_downward_rounded, size: 14),
-              label: Text('$_unread new message${_unread == 1 ? '' : 's'}'),
-              style: TextButton.styleFrom(
-                foregroundColor: p.accent,
-                textStyle: const TextStyle(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '$typing…',
+                style: TextStyle(
+                  color: p.textMuted,
                   fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w500,
                 ),
-                minimumSize: const Size(0, 28),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
               ),
             ),
           ),
-        Divider(height: 1, color: p.border),
+        if (_unread > 0 && !_atBottom)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: _SoftActionChip(
+              icon: Icons.arrow_downward_rounded,
+              label: '$_unread new message${_unread == 1 ? '' : 's'}',
+              onTap: () => _scrollToBottom(animate: true),
+            ),
+          ),
+        if (reactionBar != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+            child: Center(child: reactionBar),
+          ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -386,17 +368,20 @@ class _PartyChatPanelState extends State<PartyChatPanel> {
                 children: [
                   Expanded(
                     child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
                       decoration: BoxDecoration(
-                        color: p.surface2,
-                        borderRadius: BorderRadius.circular(11),
-                        border: Border.all(color: p.border),
+                        color: p.text.withValues(alpha: 0.055),
+                        borderRadius: BorderRadius.circular(22),
                       ),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
                       child: TextField(
                         controller: _message,
                         maxLength: 1000,
                         textInputAction: TextInputAction.send,
-                        style: TextStyle(color: p.text, fontSize: 13),
+                        style: TextStyle(
+                          color: p.text,
+                          fontSize: 13,
+                          height: 1.3,
+                        ),
                         cursorColor: p.accent,
                         decoration: InputDecoration(
                           hintText: 'Write a message…',
@@ -419,36 +404,23 @@ class _PartyChatPanelState extends State<PartyChatPanel> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: _message,
-                    builder: (context, value, _) {
-                      final ready = !_sending && value.text.trim().isNotEmpty;
-                      return FilledButton(
-                        onPressed: ready ? _send : null,
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(42, 42),
-                          padding: EdgeInsets.zero,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(11),
-                          ),
-                        ),
-                        child: _sending
-                            ? const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.send_rounded, size: 17),
-                      );
-                    },
+                  _SendButton(
+                    palette: p,
+                    controller: _message,
+                    sending: _sending,
+                    onSend: _send,
                   ),
                 ],
               ),
               if (_error != null) ...[
                 const SizedBox(height: 7),
-                Text(_error!, style: TextStyle(color: p.danger, fontSize: 12)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(color: p.danger, fontSize: 11.5),
+                  ),
+                ),
               ],
             ],
           ),
@@ -474,50 +446,124 @@ class _PartyChatPanelState extends State<PartyChatPanel> {
         ),
       );
     }
-    return Column(
-      children: [
-        Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-            itemCount: members.length,
-            itemBuilder: (context, index) {
-              final member = members[index];
-              final canManage =
-                  party.isHost && !member.isHost && !member.isSelf;
-              return _MemberRow(
-                palette: p,
-                member: member,
-                canManage: canManage,
-                onAction: (action) => _memberAction(member, action),
-              );
-            },
-          ),
-        ),
-        Divider(height: 1, color: p.border),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 9, 14, 10),
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+      itemCount: members.length,
+      itemBuilder: (context, index) {
+        final member = members[index];
+        final canManage = party.isHost && !member.isHost && !member.isSelf;
+        return _MemberRow(
+          palette: p,
+          member: member,
+          canManage: canManage,
+          onAction: (action) => _memberAction(member, action),
+        );
+      },
+    );
+  }
+}
+
+class _SoftActionChip extends StatelessWidget {
+  const _SoftActionChip({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.animePalette;
+    return Material(
+      color: p.accent.withValues(alpha: 0.14),
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.shield_outlined, size: 15, color: p.textMuted),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  party.isHost
-                      ? 'As host you can make another viewer host or remove '
-                            'them.'
-                      : 'Only the host controls playback and can promote or '
-                            'remove viewers.',
-                  style: TextStyle(
-                    color: p.textMuted,
-                    fontSize: 11.5,
-                    height: 1.45,
-                  ),
+              Icon(icon, size: 13, color: p.accent),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  color: p.accent,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
           ),
         ),
-      ],
+      ),
+    );
+  }
+}
+
+class _SendButton extends StatelessWidget {
+  const _SendButton({
+    required this.palette,
+    required this.controller,
+    required this.sending,
+    required this.onSend,
+  });
+
+  final AnimePalette palette;
+  final TextEditingController controller;
+  final bool sending;
+  final VoidCallback onSend;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final onAccent = Theme.of(context).colorScheme.onPrimary;
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, _) {
+        final ready = !sending && value.text.trim().isNotEmpty;
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: ready ? p.accent : p.text.withValues(alpha: 0.06),
+          ),
+          child: Material(
+            color: Colors.transparent,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: ready ? onSend : null,
+              child: Center(
+                child: sending
+                    ? SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: p.accent,
+                        ),
+                      )
+                    : Icon(
+                        Icons.arrow_upward_rounded,
+                        size: 18,
+                        color: ready
+                            ? onAccent
+                            : p.textMuted.withValues(alpha: 0.55),
+                      ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -532,22 +578,16 @@ class _MessageRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = palette;
     if (message.system) {
-      return Center(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-          decoration: BoxDecoration(
-            color: p.surface2,
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(color: p.border),
-          ),
-          child: Text(
-            message.body,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: p.textMuted,
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-            ),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Text(
+          message.body,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: p.textMuted,
+            fontSize: 11.5,
+            height: 1.35,
+            fontWeight: FontWeight.w500,
           ),
         ),
       );
@@ -556,7 +596,7 @@ class _MessageRow extends StatelessWidget {
     final avatar = PartyAvatar(
       name: message.name,
       url: message.avatarUrl,
-      size: 26,
+      size: 24,
       highlighted: mine,
     );
     return Row(
@@ -570,27 +610,30 @@ class _MessageRow extends StatelessWidget {
                 ? CrossAxisAlignment.end
                 : CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      mine ? 'You' : message.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: p.textSecondary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        mine ? 'You' : message.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    partyMessageTime(message.createdAt),
-                    style: TextStyle(color: p.textMuted, fontSize: 11),
-                  ),
-                ],
+                    const SizedBox(width: 6),
+                    Text(
+                      partyMessageTime(message.createdAt),
+                      style: TextStyle(color: p.textMuted, fontSize: 10.5),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 4),
               Container(
@@ -599,15 +642,19 @@ class _MessageRow extends StatelessWidget {
                   vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  color: mine ? p.accentSoft : p.surface2,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: mine ? p.accent.withValues(alpha: 0.28) : p.border,
+                  color: mine
+                      ? p.accent.withValues(alpha: 0.16)
+                      : p.text.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.only(
+                    topLeft: const Radius.circular(16),
+                    topRight: const Radius.circular(16),
+                    bottomLeft: Radius.circular(mine ? 16 : 6),
+                    bottomRight: Radius.circular(mine ? 6 : 16),
                   ),
                 ),
                 child: Text(
                   message.body,
-                  style: TextStyle(color: p.text, fontSize: 13, height: 1.4),
+                  style: TextStyle(color: p.text, fontSize: 12.8, height: 1.42),
                 ),
               ),
             ],
@@ -638,7 +685,7 @@ class _MemberRow extends StatelessWidget {
     final online = member.isOnline;
     final dot = online ? const Color(0xFF6EE7A8) : p.textMuted;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
       child: Row(
         children: [
           Stack(
@@ -647,15 +694,15 @@ class _MemberRow extends StatelessWidget {
               PartyAvatar(
                 name: member.name,
                 url: member.avatarUrl,
-                size: 32,
+                size: 30,
                 highlighted: member.isSelf,
               ),
               Positioned(
                 right: -1,
                 bottom: -1,
                 child: Container(
-                  width: 10,
-                  height: 10,
+                  width: 9.5,
+                  height: 9.5,
                   decoration: BoxDecoration(
                     color: dot,
                     shape: BoxShape.circle,
@@ -679,7 +726,7 @@ class _MemberRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: p.text,
-                          fontSize: 13,
+                          fontSize: 12.8,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -709,7 +756,7 @@ class _MemberRow extends StatelessWidget {
                     color: member.isTyping && !member.isSelf
                         ? p.accent
                         : p.textMuted,
-                    fontSize: 11.5,
+                    fontSize: 11,
                   ),
                 ),
               ],
@@ -720,6 +767,9 @@ class _MemberRow extends StatelessWidget {
               tooltip: 'Viewer options',
               color: p.surface1,
               elevation: 10,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
               icon: Icon(
                 Icons.more_horiz_rounded,
                 size: 18,
@@ -765,9 +815,7 @@ class _MemberRow extends StatelessWidget {
                   ),
                 ),
               ],
-            )
-          else
-            const SizedBox(width: 30),
+            ),
         ],
       ),
     );
@@ -782,6 +830,7 @@ Future<bool> _confirmRemove(BuildContext context, String name) async {
       final p = dialogContext.animePalette;
       return AlertDialog(
         backgroundColor: p.surface1,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: const Text('Remove this viewer?'),
         content: Text(
           '$name will leave the room and will not be able to chat or follow '

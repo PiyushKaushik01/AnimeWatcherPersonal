@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'app/anime_app.dart';
 import 'services/local_server.dart';
 import 'services/profile_store.dart';
+import 'services/supabase_auth.dart';
 import 'state/app_preferences.dart';
 import 'state/user_library.dart';
 
@@ -23,6 +24,7 @@ Future<void> main() async {
     ..maximumSizeBytes = 64 * 1024 * 1024;
   final preferences = AppPreferences();
   await preferences.load();
+  await SupabaseAuth.instance.load();
   await ProfileStore.instance.load();
   // The active profile decides which account this session belongs to. A local
   // account never carries an AniList token; an AniList account reuses the token

@@ -6,13 +6,16 @@
 //
 // Deploy (from the repository root, one time):
 //   npx supabase login
-//   npx supabase functions deploy anilist-token --no-verify-jwt \
+//   npx supabase functions deploy anilist-token \
 //     --project-ref qsltdtnsuzldgdnwapki
 //   npx supabase secrets set ANILIST_CLIENT_SECRET=<your app secret> \
 //     --project-ref qsltdtnsuzldgdnwapki
 //
-// ANILIST_CLIENT_ID and ANILIST_REDIRECT_URI are optional overrides; the app's
-// defaults are used when they are not set.
+// The function is deployed with JWT verification on (the default), and also
+// checks the caller's Supabase Auth session before using the secret. The
+// redirect URI is pinned to ANILIST_REDIRECT_URI or the app's loopback
+// address; the request body cannot change it. ANILIST_CLIENT_ID is an
+// optional override.
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -34,6 +37,51 @@ Deno.serve(async (request) => {
     return json({ error: 'method_not_allowed' }, 405);
   }
 
+  // Only a signed-in Supabase user (the desktop app signs each profile in
+  // anonymously) may use the client secret. The publishable key alone is not
+  // enough.
+  const authorization = request.headers.get('authorization') ?? '';
+  const token = authorization.toLowerCase().startsWith('bearer ')
+    ? authorization.slice(7).trim()
+    : '';
+  if (!token) {
+    return json(
+      { error: 'not_authenticated', message: 'Sign in to the app first.' },
+      401,
+    );
+  }
+
+  const supabaseUrl = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/+$/, '');
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
+  if (!supabaseUrl || !anonKey) {
+    return json(
+      {
+        error: 'not_configured',
+        message: 'Supabase function secrets are incomplete.',
+      },
+      500,
+    );
+  }
+
+  let verified = false;
+  try {
+    const check = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      headers: { apikey: anonKey, Authorization: `Bearer ${token}` },
+    });
+    verified = check.ok;
+  } catch {
+    return json(
+      { error: 'auth_unreachable', message: 'Could not confirm the session.' },
+      503,
+    );
+  }
+  if (!verified) {
+    return json(
+      { error: 'not_authenticated', message: 'Sign in to the app first.' },
+      401,
+    );
+  }
+
   const clientId = Deno.env.get('ANILIST_CLIENT_ID') ?? '59258';
   const clientSecret = Deno.env.get('ANILIST_CLIENT_SECRET') ?? '';
   const redirectUri =
@@ -50,13 +98,9 @@ Deno.serve(async (request) => {
   }
 
   let code = '';
-  let redirect = redirectUri;
   try {
     const body = await request.json();
     code = typeof body?.code === 'string' ? body.code.trim() : '';
-    if (typeof body?.redirect_uri === 'string' && body.redirect_uri) {
-      redirect = body.redirect_uri;
-    }
   } catch {
     return json({ error: 'bad_request', message: 'Expected JSON.' }, 400);
   }
@@ -68,7 +112,7 @@ Deno.serve(async (request) => {
     grant_type: 'authorization_code',
     client_id: clientId,
     client_secret: clientSecret,
-    redirect_uri: redirect,
+    redirect_uri: redirectUri,
     code,
   });
 

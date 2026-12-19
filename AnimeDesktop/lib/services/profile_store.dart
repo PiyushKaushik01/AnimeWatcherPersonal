@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/profile.dart';
 import 'anilist_service.dart';
+import 'supabase_auth.dart';
 import 'supabase_client.dart';
 
 /// Local profile bookkeeping plus the backend mirror of local accounts.
@@ -68,6 +69,7 @@ class ProfileStore extends ChangeNotifier {
       _activeId = null;
     }
     _loaded = true;
+    supabaseAuth.useProfile(_activeId);
     notifyListeners();
     if (dirty) await _save();
   }
@@ -81,9 +83,9 @@ class ProfileStore extends ChangeNotifier {
     if (key.isEmpty || !_remote.configured) return null;
     try {
       final rows = await _remote.select(
-        'app_profiles',
+        'public_profiles',
         query: {
-          'select': 'username,display_name,avatar_url,anilist_id',
+          'select': 'username,display_name,avatar_url',
           'username': 'eq.$key',
           'limit': '1',
         },
@@ -130,6 +132,7 @@ class ProfileStore extends ChangeNotifier {
       profile = updated;
     }
     _activeId = profile.id;
+    supabaseAuth.useProfile(_activeId);
     notifyListeners();
     await _save();
 
@@ -179,6 +182,7 @@ class ProfileStore extends ChangeNotifier {
       if (existing == null) updated,
     ];
     _activeId = updated.id;
+    supabaseAuth.useProfile(_activeId);
     notifyListeners();
     await _save();
     await publish(updated);
@@ -235,6 +239,7 @@ class ProfileStore extends ChangeNotifier {
 
   Future<void> setActive(String? id) async {
     _activeId = id == null ? null : (byId(id) == null ? null : id);
+    supabaseAuth.useProfile(_activeId);
     notifyListeners();
     await _save();
   }
@@ -246,6 +251,7 @@ class ProfileStore extends ChangeNotifier {
     ];
     if (_activeId == id) {
       _activeId = _profiles.isEmpty ? null : _profiles.first.id;
+      supabaseAuth.useProfile(_activeId);
     }
     notifyListeners();
     await _save();
@@ -256,6 +262,9 @@ class ProfileStore extends ChangeNotifier {
   /// Failures are ignored: an offline login must still work on this PC.
   Future<void> publish(AppProfile profile, {bool refreshAvatar = false}) async {
     if (!_remote.configured || profile.username.isEmpty) return;
+    final session = await supabaseAuth.ensureSession();
+    if (session == null) return;
+    final userId = session.userId;
     var avatarUrl = profile.avatarUrl;
     if (refreshAvatar) {
       final bytes = await avatarBytes(profile);
@@ -263,7 +272,7 @@ class ProfileStore extends ChangeNotifier {
         try {
           final uploaded = await _remote.uploadImage(
             'avatars',
-            'profiles/${profile.username}.png',
+            '$userId/profile.png',
             bytes,
           );
           if (uploaded != null && uploaded.isNotEmpty) {
@@ -285,12 +294,13 @@ class ProfileStore extends ChangeNotifier {
     }
     try {
       await _remote.upsert('app_profiles', {
+        'id': userId,
         'username': profile.username,
         'display_name': profile.name,
         'avatar_url': avatarUrl,
         'anilist_id': profile.anilistUserId,
         'updated_at': DateTime.now().toUtc().toIso8601String(),
-      }, onConflict: 'username');
+      }, onConflict: 'id');
     } on Object {
       // The account is still usable on this PC.
     }
@@ -320,23 +330,16 @@ class ProfileStore extends ChangeNotifier {
     return null;
   }
 
+  /// Reads the public directory row: only the cosmetic name and picture are
+  /// public, so a restored profile is always a local account.
   AppProfile _fromRow(Map<String, dynamic> row) {
     final username = (row['username'] as String? ?? '').trim();
-    final anilistId = switch (row['anilist_id']) {
-      final int value => value,
-      final num value => value.toInt(),
-      final String value => int.tryParse(value),
-      _ => null,
-    };
+    final display = (row['display_name'] as String? ?? '').trim();
     return AppProfile(
-      id: anilistId == null ? 'u:$username' : 'a:$anilistId',
-      name: (row['display_name'] as String? ?? '').trim().isEmpty
-          ? username
-          : (row['display_name'] as String).trim(),
+      id: 'u:$username',
+      name: display.isEmpty ? username : display,
       username: username,
-      kind: anilistId == null ? ProfileKind.local : ProfileKind.anilist,
       avatarUrl: row['avatar_url'] as String? ?? '',
-      anilistUserId: anilistId,
     );
   }
 

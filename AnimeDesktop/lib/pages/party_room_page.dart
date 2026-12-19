@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math';
-import 'dart:ui' show ImageFilter;
 
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,16 +8,15 @@ import '../services/profile_store.dart';
 import '../services/watch_party_service.dart';
 import '../state/fullscreen_state.dart';
 import '../theme/app_theme.dart';
-import '../widgets/party_chat_panel.dart';
 import '../widgets/party_ui.dart';
 import 'player_page.dart';
 
 const _reactions = ['❤️', '😂', '😮', '😢', '🔥', '👏'];
 
-/// A watch party room. Until the host starts the stream everyone sees a
-/// blurred pre-show stage with the room's details, host controls and chat.
-/// Once started the room reuses the regular player layout (stage, controls,
-/// episodes drawer and theatre mode), with chat beside it.
+/// A watch party room. The room always uses the regular player layout (top
+/// bar, anime details and chat beside it). Until the host starts the stream,
+/// the player's stage shows a softly blurred cover with a minimal waiting
+/// state; once live, the same stage becomes the shared stream.
 class PartyRoomPage extends StatefulWidget {
   const PartyRoomPage({required this.code, super.key});
 
@@ -309,66 +307,12 @@ class _PartyRoomPageState extends State<PartyRoomPage> {
     }
 
     final isHost = party.isHost;
-    final viewers = max(party.onlineCount, 1);
     final reactions = _ReactionBar(onReact: _react);
 
-    if (!info.hasStarted) {
-      // Pre-show: the same top bar, blurred 16:9 stage, anime details, and
-      // chat beside with the reactions hovering over its message box.
-      return Stack(
-        children: [
-          Positioned.fill(
-            child: Row(
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(24, 22, 24, 48),
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 2400),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _BackButton(palette: p, onTap: _backToLobby),
-                            const SizedBox(height: 14),
-                            _WaitingStage(
-                              palette: p,
-                              room: info,
-                              isHost: isHost,
-                              now: DateTime.now(),
-                              floats: _floats,
-                              onFloatDone: _removeFloat,
-                            ),
-                            const SizedBox(height: 20),
-                            _DetailsCard(
-                              palette: p,
-                              room: info,
-                              viewers: viewers,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 340,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(0, 22, 24, 24),
-                    child: PartyChatPanel(reactions: reactions),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (isHost) _hostOverlay(p),
-        ],
-      );
-    }
-
-    // The stream is live: the regular player design, chat beside it, the
-    // reaction bar inside the anime details, and host controls floating.
+    // The room always reuses the regular player page: chat sits beside it,
+    // reactions above the composer, and host controls float on top. Before
+    // the host goes live, the player swaps only its stage for the waiting
+    // view, so the page around it stays identical between both states.
     return Stack(
       children: [
         Positioned.fill(
@@ -446,48 +390,6 @@ class _PartyRoomPageState extends State<PartyRoomPage> {
           ),
         ),
     ],
-  );
-}
-
-class _BackButton extends StatelessWidget {
-  const _BackButton({required this.palette, required this.onTap});
-
-  final AnimePalette palette;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.transparent,
-    borderRadius: BorderRadius.circular(9),
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(9),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(6, 0, 12, 0),
-        child: SizedBox(
-          height: 36,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.chevron_left_rounded,
-                size: 19,
-                color: palette.textSecondary,
-              ),
-              const SizedBox(width: 4),
-              Text(
-                'Back',
-                style: TextStyle(
-                  color: palette.textSecondary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
   );
 }
 
@@ -570,403 +472,36 @@ class _ReactionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      alignment: WrapAlignment.center,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 4,
-      runSpacing: 4,
-      children: [
-        for (final emoji in _reactions)
-          Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            child: InkWell(
-              onTap: () => onReact(emoji),
-              borderRadius: BorderRadius.circular(10),
-              child: SizedBox(
-                width: 40,
-                height: 38,
-                child: Center(
-                  child: Text(emoji, style: const TextStyle(fontSize: 19)),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-/// The blurred pre-show stage shown to everyone until the host starts the
-/// stream. Live rooms wait for "Start stream"; scheduled rooms show a
-/// countdown and a "Start now" bypass.
-class _WaitingStage extends StatelessWidget {
-  const _WaitingStage({
-    required this.palette,
-    required this.room,
-    required this.isHost,
-    required this.now,
-    required this.floats,
-    required this.onFloatDone,
-  });
-
-  final AnimePalette palette;
-  final PartyRoom room;
-  final bool isHost;
-  final DateTime now;
-  final List<_FloatEmoji> floats;
-  final ValueChanged<int> onFloatDone;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = palette;
-    final scheduled = room.isScheduled;
-    final start = room.startAt;
-    final remaining = scheduled && start != null ? start.difference(now) : null;
-    final passed = remaining != null && remaining <= Duration.zero;
-    return AspectRatio(
-      aspectRatio: 16 / 9,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: ColoredBox(
-          color: const Color(0xFF070A10),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (room.coverUrl.isNotEmpty)
-                ImageFiltered(
-                  imageFilter: ImageFilter.blur(
-                    sigmaX: 24,
-                    sigmaY: 24,
-                    tileMode: TileMode.clamp,
-                  ),
-                  child: Transform.scale(
-                    scale: 1.18,
-                    child: Image.network(
-                      room.coverUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) =>
-                          const ColoredBox(color: Color(0xFF070A10)),
-                    ),
-                  ),
-                ),
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color(0xAA05070C),
-                      Color(0x8C05070C),
-                      Color(0xE605070C),
-                    ],
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(22),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    PartyTag(
-                      text: scheduled ? 'Scheduled stream' : 'Waiting for host',
-                      tone: scheduled ? p.star : p.accent,
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      room.animeTitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 26,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.5,
-                        height: 1.2,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Episode ${room.episode}'
-                      '${room.episodeTotal != null ? ' of ${room.episodeTotal}' : ''}'
-                      ' · Hosted by ${room.hostName}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.72),
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    if (start != null && remaining != null && !passed) ...[
-                      const SizedBox(height: 18),
-                      Text(
-                        partyCountdown(remaining),
-                        style: TextStyle(
-                          color: p.star,
-                          fontSize: 30,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.5,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Starts ${partyStartLabel(start)}',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.66),
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 14),
-                    Text(
-                      scheduled && passed
-                          ? 'The host is about to start the stream. It stays '
-                                'blurred until they do.'
-                          : 'The stream stays blurred until the host starts '
-                                'it.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.72),
-                        fontSize: 13.5,
-                        height: 1.5,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    Text(
-                      isHost
-                          ? 'Open Host controls to start the stream when '
-                                'everyone is ready.'
-                          : 'Playback starts when ${room.hostName} starts the '
-                                'stream.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.66),
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              IgnorePointer(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    for (final float in floats)
-                      Align(
-                        alignment: Alignment(float.dx, 0.55),
-                        child: _FloatingEmoji(
-                          key: ValueKey('float-${float.id}'),
-                          emoji: float.emoji,
-                          onDone: () => onFloatDone(float.id),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
+    final p = context.animePalette;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      decoration: BoxDecoration(
+        color: p.text.withValues(alpha: 0.055),
+        borderRadius: BorderRadius.circular(999),
       ),
-    );
-  }
-}
-
-class _DetailsCard extends StatelessWidget {
-  const _DetailsCard({
-    required this.palette,
-    required this.room,
-    required this.viewers,
-  });
-
-  final AnimePalette palette;
-  final PartyRoom room;
-  final int viewers;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = palette;
-    final episodeTotal = room.episodeTotal;
-    final waiting = room.isLive && !room.hasStarted;
-    final startLabel = room.isEnded
-        ? 'Ended'
-        : room.isScheduled && room.startAt != null
-        ? partyStartLabel(room.startAt!)
-        : room.hasStarted
-        ? 'Live now'
-        : 'Waiting for host';
-    final statusTag = room.isEnded
-        ? 'Ended'
-        : room.isScheduled
-        ? 'Scheduled'
-        : room.hasStarted
-        ? 'Live'
-        : 'Waiting';
-    final statusTone = room.isEnded
-        ? p.textMuted
-        : room.isScheduled
-        ? p.star
-        : room.hasStarted
-        ? const Color(0xFF6EE7A8)
-        : p.accent;
-    return PartyGlassCard(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          const PartyFieldLabel('Room details'),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
+          for (final emoji in _reactions)
+            Material(
+              color: Colors.transparent,
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => onReact(emoji),
                 child: SizedBox(
-                  width: 92,
-                  height: 130,
-                  child: room.coverUrl.isEmpty
-                      ? ColoredBox(color: p.surface3)
-                      : Image.network(
-                          room.coverUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) =>
-                              ColoredBox(color: p.surface3),
-                        ),
+                  width: 36,
+                  height: 30,
+                  child: Center(
+                    child: Text(emoji, style: const TextStyle(fontSize: 17.5)),
+                  ),
                 ),
               ),
-              const SizedBox(width: 15),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      room.animeTitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: p.text,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        height: 1.3,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      room.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: p.textSecondary, fontSize: 12.5),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 7,
-                      runSpacing: 6,
-                      children: [
-                        PartyTag(
-                          text: room.publicRoom ? 'Public' : 'Private',
-                          tone: room.publicRoom ? p.accent : p.star,
-                        ),
-                        PartyTag(text: statusTag, tone: statusTone),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      'Code ${partyCode(room.code)}',
-                      style: TextStyle(
-                        color: p.textSecondary,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.3,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 15),
-          Divider(height: 1, color: p.border),
-          const SizedBox(height: 13),
-          Wrap(
-            spacing: 24,
-            runSpacing: 13,
-            children: [
-              _DetailFact(
-                palette: p,
-                label: 'Episode',
-                value: episodeTotal == null
-                    ? 'Episode ${room.episode}'
-                    : 'Episode ${room.episode} of $episodeTotal',
-              ),
-              _DetailFact(
-                palette: p,
-                label: 'Visibility',
-                value: room.publicRoom
-                    ? 'Public · listed in Live'
-                    : 'Private · invite only',
-              ),
-              _DetailFact(palette: p, label: 'Host', value: room.hostName),
-              _DetailFact(
-                palette: p,
-                label: 'Viewers',
-                value: '$viewers watching now',
-              ),
-              _DetailFact(
-                palette: p,
-                label: room.isScheduled ? 'Scheduled start' : 'Stream status',
-                value: startLabel,
-              ),
-            ],
-          ),
-          if (waiting) ...[
-            const SizedBox(height: 13),
-            Text(
-              'The stage stays blurred for everyone until the host starts the '
-              'stream.',
-              style: TextStyle(color: p.textMuted, fontSize: 12.5, height: 1.5),
             ),
-          ],
         ],
       ),
     );
   }
-}
-
-class _DetailFact extends StatelessWidget {
-  const _DetailFact({
-    required this.palette,
-    required this.label,
-    required this.value,
-  });
-
-  final AnimePalette palette;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: const BoxConstraints(minWidth: 120),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        PartyFieldLabel(label),
-        const SizedBox(height: 3),
-        Text(
-          value,
-          style: TextStyle(
-            color: palette.text,
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
-    ),
-  );
 }
 
 /// Floating button that opens the host's room controls.
@@ -1063,11 +598,11 @@ class _HostControlsPanel extends StatelessWidget {
       constraints: const BoxConstraints(maxHeight: 500),
       decoration: BoxDecoration(
         color: p.surface1,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: p.borderStrong),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: p.border),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x99000000),
+            color: Color(0x80000000),
             blurRadius: 42,
             offset: Offset(0, 18),
           ),

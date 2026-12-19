@@ -128,7 +128,6 @@ class AniListAuthService {
     }
     final text = await remote.callFunction(AppConfig.anilistTokenFunction, {
       'code': code,
-      'redirect_uri': redirect,
     });
     Map<String, dynamic> payload = const {};
     try {

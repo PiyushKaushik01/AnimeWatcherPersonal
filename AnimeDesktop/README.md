@@ -44,6 +44,23 @@ Two environment variables are available for unusual layouts:
 
 The app only calls the existing routes (`/episodes`, `/watch`, `/map`, `/proxy`) — it never scrapes a provider itself.
 
+## Backend (Supabase)
+
+Accounts and watch parties use the project configured in `lib/config/app_config.dart`. Run these SQL files once in the Supabase SQL Editor, in order, and again after updating:
+
+1. `supabase/accounts.sql`
+2. `supabase/watch_party.sql`
+3. `supabase/watch_party_rooms.sql`
+
+Then enable **Authentication → Sign In / Providers → Anonymous sign-ins** so the app can sign each profile in. Deploy the AniList helper with its JWT check on:
+
+```powershell
+npx supabase functions deploy anilist-token --project-ref qsltdtnsuzldgdnwapki
+npx supabase secrets set ANILIST_CLIENT_SECRET=<app secret> --project-ref qsltdtnsuzldgdnwapki
+```
+
+Rows are owned by the verified `auth.uid()`. Profiles are private to their owner; only the cosmetic name and avatar are readable through `public_profiles`. Watch party tables are readable only by room members (public rooms by any signed-in user), direct writes are revoked, and all room changes go through `party_*` RPCs. Avatars may only be written under `avatars/<auth.uid()>/`. The AniList function requires a signed-in session and pins its redirect URI to `ANILIST_REDIRECT_URI` or `http://127.0.0.1:43821/callback`.
+
 ## Player shortcuts
 
 | Key | Action |
