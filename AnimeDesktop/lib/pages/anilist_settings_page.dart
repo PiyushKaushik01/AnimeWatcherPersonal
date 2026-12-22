@@ -16,6 +16,10 @@ class AniListSettingsPage extends StatefulWidget {
 }
 
 class _AniListSettingsPageState extends State<AniListSettingsPage> {
+  late final TextEditingController _mangaUrl;
+  bool _savingMangaUrl = false;
+  String? _mangaUrlMessage;
+  bool _mangaUrlOk = true;
   bool _testing = false;
   bool _finished = false;
   int _done = 0;
@@ -34,9 +38,51 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
   @override
   void initState() {
     super.initState();
+    _mangaUrl = TextEditingController(
+      text: context.read<AppPreferences>().mangaWebsiteUrl,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _checkUpdates(silent: true);
     });
+  }
+
+  @override
+  void dispose() {
+    _mangaUrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveMangaUrl() async {
+    if (_savingMangaUrl) return;
+    try {
+      setState(() {
+        _savingMangaUrl = true;
+        _mangaUrlMessage = null;
+      });
+      final prefs = context.read<AppPreferences>();
+      await prefs.saveMangaWebsiteUrl(_mangaUrl.text);
+      if (!mounted) return;
+      setState(() {
+        _savingMangaUrl = false;
+        _mangaUrlOk = true;
+        _mangaUrl.text = prefs.mangaWebsiteUrl;
+        _mangaUrlMessage = 'Saved. Manga will open ${prefs.mangaWebsiteUrl}.';
+      });
+    } on FormatException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _savingMangaUrl = false;
+        _mangaUrlOk = false;
+        _mangaUrlMessage = error.message;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _savingMangaUrl = false;
+        _mangaUrlOk = false;
+        _mangaUrlMessage = 'Could not save website URL: $error';
+      });
+    }
   }
 
   Future<void> _runConnectionTest() async {
@@ -168,6 +214,45 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
               ),
             ),
             const SizedBox(height: 30),
+            _SettingsCard(
+              palette: p,
+              icon: Icons.menu_book_rounded,
+              title: 'Manga website',
+              subtitle: 'Choose the website opened inside the Manga section.',
+              children: [
+                TextField(
+                  controller: _mangaUrl,
+                  keyboardType: TextInputType.url,
+                  autocorrect: false,
+                  style: TextStyle(color: p.text, fontSize: 13.5),
+                  decoration: InputDecoration(
+                    labelText: 'Website URL',
+                    hintText: 'https://comix.ws',
+                    prefixIcon: const Icon(Icons.link_rounded, size: 19),
+                  ),
+                  onSubmitted: (_) => _saveMangaUrl(),
+                ),
+                if (_mangaUrlMessage != null) ...[
+                  const SizedBox(height: 9),
+                  Text(
+                    _mangaUrlMessage!,
+                    style: TextStyle(
+                      color: _mangaUrlOk ? p.textSecondary : p.danger,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _savingMangaUrl ? null : _saveMangaUrl,
+                  icon: const Icon(Icons.save_outlined, size: 18),
+                  label: Text(
+                    _savingMangaUrl ? 'Saving…' : 'Save manga website',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 22),
             _SettingsCard(
               palette: p,
               icon: Icons.wifi_tethering_rounded,

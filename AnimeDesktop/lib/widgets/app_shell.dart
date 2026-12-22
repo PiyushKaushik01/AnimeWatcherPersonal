@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import '../mobile/mobile_ui.dart';
 import '../state/app_preferences.dart';
 import '../state/fullscreen_state.dart';
 import '../theme/app_theme.dart';
@@ -25,6 +26,10 @@ class AppShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Mobile presentation is rendered by the router's MobileShell (bottom bar
+    // or tablet rail) so this desktop chrome — sidebar, ambient background and
+    // splash — never appears on phones, tablets or the Mobile Preview frame.
+    if (MobileUi.enabled) return child;
     final compact = context.watch<AppPreferences>().compactSidebar;
 
     return ValueListenableBuilder<bool>(

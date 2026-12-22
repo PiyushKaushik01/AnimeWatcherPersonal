@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -159,6 +158,25 @@ class _WatchPartyPageState extends State<WatchPartyPage> {
       );
       return;
     }
+    PartyRoom? previousRoom;
+    try {
+      previousRoom = await watchPartyService.fetchActiveHostedRoom(
+        profile: profile,
+      );
+    } on Object {
+      if (mounted) {
+        setState(
+          () => _actionError =
+              'Could not verify your active room. Try again before creating another.',
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    if (previousRoom != null) {
+      final proceed = await confirmNewRoomEndsPrevious(context, previousRoom);
+      if (!proceed || !mounted) return;
+    }
     final setup = await showPartyCreateSheet(context);
     if (setup == null || !mounted) return;
     setState(() {
@@ -184,13 +202,9 @@ class _WatchPartyPageState extends State<WatchPartyPage> {
       return;
     }
     final code = watchPartyService.room;
-    await Clipboard.setData(ClipboardData(text: partyInviteLink(code)));
-    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(
-          'Room created. Invite link copied · code ${partyCode(code)}',
-        ),
+        content: const Text('Watch party room created.'),
         duration: const Duration(seconds: 3),
       ),
     );
@@ -337,9 +351,6 @@ class _WatchPartyPageState extends State<WatchPartyPage> {
                             palette: p,
                             room: party.info!,
                             isHost: party.isHost,
-                            viewers:
-                                lobby?.viewersOf(party.room) ??
-                                max(party.onlineCount, 1),
                             busy: _busy,
                             onEnter: () =>
                                 context.go('/party/room/${party.room}'),
@@ -911,7 +922,6 @@ class _ResumeCard extends StatelessWidget {
     required this.palette,
     required this.room,
     required this.isHost,
-    required this.viewers,
     required this.busy,
     required this.onEnter,
     required this.onLeave,
@@ -920,7 +930,6 @@ class _ResumeCard extends StatelessWidget {
   final AnimePalette palette;
   final PartyRoom room;
   final bool isHost;
-  final int viewers;
   final bool busy;
   final VoidCallback onEnter;
   final VoidCallback onLeave;
@@ -965,8 +974,6 @@ class _ResumeCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    PartyStatusBadge(room: room, compact: true),
                     if (isHost) ...[
                       const SizedBox(width: 6),
                       PartyTag(text: 'Host', tone: p.accent, compact: true),
@@ -975,8 +982,7 @@ class _ResumeCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${room.animeTitle} · Episode ${room.episode} · '
-                  '$viewers watching',
+                  '${room.animeTitle} · Episode ${room.episode}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: p.textSecondary, fontSize: 12),

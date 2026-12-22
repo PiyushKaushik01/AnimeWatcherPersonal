@@ -469,8 +469,43 @@ class WatchPartyService extends ChangeNotifier {
     return counts;
   }
 
+  /// The room this profile currently hosts (live or scheduled), if any.
+  /// Checks the joined session first and then the backend so a room opened on
+  /// another device is still caught before a new one is created.
+  Future<PartyRoom?> fetchActiveHostedRoom({
+    required AppProfile profile,
+  }) async {
+    if (_joined && isHost && _info != null && !_info!.isEnded) return _info;
+    if (!configured) return null;
+    try {
+      supabaseAuth.useProfile(profile.id);
+      await supabaseAuth.ensureSession();
+      final uid = _selfId;
+      if (uid.isEmpty) {
+        throw StateError('The profile could not be authenticated.');
+      }
+      final rows = await _remote.select(
+        'party_rooms',
+        query: {
+          'select': _roomColumns,
+          'host_profile_id': 'eq.$uid',
+          'status': 'in.(live,scheduled)',
+          'order': 'updated_at.desc',
+          'limit': '1',
+        },
+      );
+      if (rows.isEmpty) return null;
+      return PartyRoom.fromRow(rows.first);
+    } on Object {
+      throw StateError(
+        'Could not check for an existing room. Try again before creating another one.',
+      );
+    }
+  }
+
   /// Creates the room and joins it as the host. A future [startAt] creates a
-  /// scheduled room; otherwise the room is live immediately.
+  /// scheduled room; otherwise the room is live immediately. One profile can
+  /// only hold one room: any room it already hosts is ended first.
   Future<String?> createRoom({
     required AppProfile profile,
     required AnimeMedia media,
@@ -491,6 +526,10 @@ class WatchPartyService extends ChangeNotifier {
     final title = name.trim().isEmpty ? media.title : name.trim();
     try {
       supabaseAuth.useProfile(profile.id);
+      // The create RPC ends the previous room and inserts this one in a
+      // single database transaction. Keep the old room intact if creation
+      // fails, and serialize concurrent create requests for this profile.
+      await supabaseAuth.ensureSession();
       var code = '';
       for (var attempt = 0; attempt < 6 && code.isEmpty; attempt++) {
         final candidate = _newCode();
@@ -1152,6 +1191,8 @@ class WatchPartyService extends ChangeNotifier {
       'bad_episode' => 'Pick an episode inside this season.',
       'past' => 'Choose a start time in the future.',
       'no_member' => 'That viewer is no longer in the room.',
+      'hosting_other' =>
+        'That viewer already hosts another room. Ask them to end it first.',
       'self' => 'You cannot remove yourself. End the room instead.',
       'bad_visibility' => 'Choose Public or Private.',
       'bad_emoji' => 'That reaction could not be sent.',

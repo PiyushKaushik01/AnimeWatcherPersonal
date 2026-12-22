@@ -181,6 +181,23 @@ class LocalServerManager extends ChangeNotifier {
       return _status;
     }
 
+    if (!Platform.isWindows) {
+      // Android has no Node runtime and no `server.js` to launch. Localhost is
+      // the phone itself, so a local API URL can only be reached when a
+      // desktop server is port-forwarded to it (for example via `adb reverse`).
+      _set(
+        LocalServerStatus(
+          phase: LocalServerPhase.failed,
+          baseUrl: clean,
+          message:
+              'No streaming server is answering at $clean. This device cannot '
+              'start the local Node server; use a hosted API URL in Settings → '
+              'Streaming server (or forward a desktop server with adb reverse).',
+        ),
+      );
+      return _status;
+    }
+
     if (!autoStart) {
       _set(
         LocalServerStatus(

@@ -1,10 +1,14 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 import 'app/anime_app.dart';
+import 'mobile/mobile_ui.dart';
+import 'services/app_paths.dart';
 import 'services/local_server.dart';
 import 'services/profile_store.dart';
 import 'services/supabase_auth.dart';
@@ -13,6 +17,23 @@ import 'state/user_library.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Android draws the mobile presentation edge to edge (hero art behind the
+  // status bar). The player switches to immersiveSticky in fullscreen and
+  // restores this mode when it closes.
+  if (MobileUi.isAndroid) {
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setSystemUIOverlayStyle(
+      const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarDividerColor: Colors.transparent,
+        systemNavigationBarIconBrightness: Brightness.light,
+        systemNavigationBarContrastEnforced: false,
+      ),
+    );
+  }
   // libmpv is bundled by media_kit_libs_windows_video; initialise it before
   // any player widget can be opened.
   MediaKit.ensureInitialized();
@@ -22,6 +43,13 @@ Future<void> main() async {
   imageCache
     ..maximumSize = 120
     ..maximumSizeBytes = 64 * 1024 * 1024;
+  if (MobileUi.isAndroid) {
+    // Android has no %APPDATA%. Resolve the app-private support folder before
+    // any store reads AppPaths.dataDirectory.
+    final support = await getApplicationSupportDirectory();
+    await support.create(recursive: true);
+    AppPaths.overrideDirectory = support;
+  }
   final preferences = AppPreferences();
   await preferences.load();
   await SupabaseAuth.instance.load();
@@ -57,11 +85,14 @@ Future<void> main() async {
 
   // Bring up the local Anivexa API in the background. A server that is already
   // listening (including one the user started by hand) is reused untouched.
-  unawaited(
-    LocalServerManager.instance.ensureRunning(
-      baseUrl: preferences.streamingApiBase,
-      autoStart: preferences.autoStartServer,
-      projectDir: preferences.serverProjectDir,
-    ),
-  );
+  // Android has no Node runtime and talks to a hosted API instead.
+  if (!MobileUi.isAndroid) {
+    unawaited(
+      LocalServerManager.instance.ensureRunning(
+        baseUrl: preferences.streamingApiBase,
+        autoStart: preferences.autoStartServer,
+        projectDir: preferences.serverProjectDir,
+      ),
+    );
+  }
 }

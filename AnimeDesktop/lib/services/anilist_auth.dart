@@ -2,7 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:url_launcher/url_launcher.dart';
+
 import '../config/app_config.dart';
+import '../mobile/mobile_ui.dart';
 import 'anilist_service.dart';
 import 'supabase_client.dart';
 
@@ -26,7 +29,40 @@ class AniListAuthSession {
 /// `--dart-define=ANILIST_CLIENT_SECRET=…`.
 class AniListAuthService {
   static const port = 43821;
-  static const redirect = AppConfig.anilistRedirect;
+
+  /// Loopback redirect on desktop; the `animewatcher://` scheme on Android,
+  /// which the browser cannot reach over loopback to another app.
+  static String get redirect => MobileUi.isAndroid
+      ? AppConfig.anilistMobileRedirect
+      : AppConfig.anilistRedirect;
+
+  Completer<String>? _mobileCompleter;
+
+  /// Completes a pending Android sign-in when the browser redirects back with
+  /// `animewatcher://anilist-callback?code=…`. Returns true when a sign-in was
+  /// waiting for this callback.
+  bool handleMobileCallback(Uri uri) {
+    final completer = _mobileCompleter;
+    if (completer == null) return false;
+    final code = uri.queryParameters['code'] ?? '';
+    final error =
+        uri.queryParameters['error_description'] ??
+        uri.queryParameters['error'] ??
+        '';
+    if (completer.isCompleted) return true;
+    if (code.isNotEmpty) {
+      completer.complete(code);
+    } else {
+      completer.completeError(
+        Exception(
+          error.isEmpty
+              ? 'AniList sign-in was cancelled.'
+              : 'AniList sign-in failed: $error',
+        ),
+      );
+    }
+    return true;
+  }
 
   Future<AniListAuthSession> authorize({
     String? clientId,
@@ -35,6 +71,9 @@ class AniListAuthService {
     final id = (clientId ?? AppConfig.anilistClientId).trim();
     if (id.isEmpty) {
       throw Exception('This build has no AniList application id.');
+    }
+    if (MobileUi.isAndroid) {
+      return _authorizeMobile(id, onProgress: onProgress);
     }
     HttpServer? server;
     try {
@@ -61,10 +100,7 @@ class AniListAuthService {
         server,
       ).timeout(const Duration(minutes: 5));
       onProgress?.call('Finishing the sign-in…');
-      final token = await _exchange(id, code);
-      onProgress?.call('Reading your AniList profile…');
-      final viewer = await aniListService.verifyViewer(token);
-      return AniListAuthSession(token: token, viewer: viewer);
+      return await _finish(id, code, onProgress: onProgress);
     } on TimeoutException {
       throw Exception(
         'AniList sign-in timed out. Start again and finish it in the browser.',
@@ -72,6 +108,49 @@ class AniListAuthService {
     } finally {
       await server?.close(force: true);
     }
+  }
+
+  /// Android flow: open AniList in the browser and wait for the
+  /// `animewatcher://anilist-callback` deep link to deliver the code.
+  Future<AniListAuthSession> _authorizeMobile(
+    String id, {
+    void Function(String status)? onProgress,
+  }) async {
+    final auth = Uri.https('anilist.co', '/api/v2/oauth/authorize', {
+      'client_id': id,
+      'redirect_uri': redirect,
+      'response_type': 'code',
+    });
+    final completer = Completer<String>();
+    _mobileCompleter = completer;
+    try {
+      if (!await _openBrowser(auth)) {
+        throw Exception('Could not open a browser. Visit $auth');
+      }
+      onProgress?.call(
+        'Approve access in your browser and return to AnimeWatcher.',
+      );
+      final code = await completer.future.timeout(const Duration(minutes: 5));
+      onProgress?.call('Finishing the sign-in…');
+      return await _finish(id, code, onProgress: onProgress);
+    } on TimeoutException {
+      throw Exception(
+        'AniList sign-in timed out. Start again and finish it in the browser.',
+      );
+    } finally {
+      if (identical(_mobileCompleter, completer)) _mobileCompleter = null;
+    }
+  }
+
+  Future<AniListAuthSession> _finish(
+    String id,
+    String code, {
+    void Function(String status)? onProgress,
+  }) async {
+    final token = await _exchange(id, code);
+    onProgress?.call('Reading your AniList profile…');
+    final viewer = await aniListService.verifyViewer(token);
+    return AniListAuthSession(token: token, viewer: viewer);
   }
 
   Future<String> _waitForCode(HttpServer server) {
@@ -222,6 +301,13 @@ class AniListAuthService {
   }
 
   Future<bool> _openBrowser(Uri url) async {
+    if (!Platform.isWindows) {
+      try {
+        return await launchUrl(url, mode: LaunchMode.externalApplication);
+      } on Object {
+        return false;
+      }
+    }
     try {
       final result = await Process.run('rundll32', [
         'url.dll,FileProtocolHandler',

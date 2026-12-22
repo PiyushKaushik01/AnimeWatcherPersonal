@@ -4,23 +4,37 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/anime_media.dart';
+import '../mobile/mobile_ui.dart';
+import '../mobile/widgets/mobile_sheet.dart';
 import '../services/anilist_service.dart';
 import '../theme/app_theme.dart';
 
-/// Opens the Ctrl+K quick-search palette and navigates to the chosen title.
+/// Opens the quick-search sheet (Ctrl+K on desktop, tall bottom sheet on
+/// mobile) and navigates to the chosen title.
 Future<void> showQuickSearch(BuildContext context) async {
-  final media = await showDialog<AnimeMedia>(
-    context: context,
-    barrierColor: const Color(0x99000000),
-    builder: (_) => const _QuickSearchDialog(),
-  );
+  final media = MobileUi.enabled
+      ? await showMobileSheet<AnimeMedia>(
+          context,
+          builder: (_) => const _QuickSearchDialog(sheet: true),
+        )
+      : await showDialog<AnimeMedia>(
+          context: context,
+          barrierColor: const Color(0x99000000),
+          builder: (_) => const _QuickSearchDialog(),
+        );
   if (media != null && context.mounted) {
-    context.go('/view/${media.id}');
+    if (MobileUi.enabled) {
+      context.push('/view/${media.id}');
+    } else {
+      context.go('/view/${media.id}');
+    }
   }
 }
 
 class _QuickSearchDialog extends StatefulWidget {
-  const _QuickSearchDialog();
+  const _QuickSearchDialog({this.sheet = false});
+
+  final bool sheet;
 
   @override
   State<_QuickSearchDialog> createState() => _QuickSearchDialogState();
@@ -107,6 +121,65 @@ class _QuickSearchDialogState extends State<_QuickSearchDialog> {
   @override
   Widget build(BuildContext context) {
     final palette = context.animePalette;
+    final column = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 16, 14, 12),
+          child: Row(
+            children: [
+              Icon(Icons.search, size: 19, color: palette.textMuted),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: _controller,
+                  focusNode: _focus,
+                  autofocus: true,
+                  textInputAction: TextInputAction.search,
+                  onChanged: _onChanged,
+                  onSubmitted: (_) {
+                    if (_results.isNotEmpty) _open(_results.first);
+                  },
+                  style: TextStyle(color: palette.text, fontSize: 15),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    border: InputBorder.none,
+                    hintText: 'Search anime',
+                    hintStyle: TextStyle(
+                      color: palette.textMuted,
+                      fontSize: 15,
+                    ),
+                  ),
+                ),
+              ),
+              if (widget.sheet)
+                IconButton(
+                  onPressed: () => Navigator.pop(context),
+                  tooltip: 'Close',
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  style: IconButton.styleFrom(
+                    foregroundColor: palette.textSecondary,
+                    minimumSize: const Size(44, 44),
+                  ),
+                )
+              else
+                _KeyCap(label: 'ESC', palette: palette),
+            ],
+          ),
+        ),
+        Divider(color: palette.border, height: 1),
+        Expanded(child: _content(palette)),
+      ],
+    );
+    if (widget.sheet) {
+      final media = MediaQuery.of(context);
+      final height =
+          (media.size.height - media.viewInsets.bottom) * 0.86;
+      return MobileSheetShell(
+        maxHeightFactor: 0.94,
+        child: SizedBox(height: height, child: column),
+      );
+    }
     return Dialog(
       backgroundColor: palette.surface1,
       surfaceTintColor: Colors.transparent,
@@ -117,45 +190,7 @@ class _QuickSearchDialogState extends State<_QuickSearchDialog> {
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 640, maxHeight: 560),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 14, 12),
-              child: Row(
-                children: [
-                  Icon(Icons.search, size: 19, color: palette.textMuted),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: _controller,
-                      focusNode: _focus,
-                      autofocus: true,
-                      textInputAction: TextInputAction.search,
-                      onChanged: _onChanged,
-                      onSubmitted: (_) {
-                        if (_results.isNotEmpty) _open(_results.first);
-                      },
-                      style: TextStyle(color: palette.text, fontSize: 15),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        border: InputBorder.none,
-                        hintText: 'Search anime',
-                        hintStyle: TextStyle(
-                          color: palette.textMuted,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
-                  ),
-                  _KeyCap(label: 'ESC', palette: palette),
-                ],
-              ),
-            ),
-            Divider(color: palette.border, height: 1),
-            Expanded(child: _content(palette)),
-          ],
-        ),
+        child: column,
       ),
     );
   }

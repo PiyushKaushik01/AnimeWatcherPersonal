@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../mobile/mobile_ui.dart';
+import '../mobile/widgets/mobile_sheet.dart';
 import '../services/watch_party_service.dart';
 import '../theme/app_theme.dart';
 import 'party_ui.dart';
@@ -187,6 +189,7 @@ class _PartyChatPanelState extends State<PartyChatPanel> {
   @override
   Widget build(BuildContext context) {
     final p = context.animePalette;
+    final mobile = MobileUi.enabled;
     final party = watchPartyService;
     final messages = party.messages;
     final members = party.members;
@@ -200,20 +203,34 @@ class _PartyChatPanelState extends State<PartyChatPanel> {
     return Container(
       decoration: BoxDecoration(
         color: fill,
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x26000000),
-            blurRadius: 30,
-            offset: Offset(0, 14),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(mobile ? 18 : 22),
+        border: mobile ? Border.all(color: p.border) : null,
+        boxShadow: mobile
+            ? const [
+                BoxShadow(
+                  color: Color(0x1F000000),
+                  blurRadius: 20,
+                  offset: Offset(0, 8),
+                ),
+              ]
+            : const [
+                BoxShadow(
+                  color: Color(0x26000000),
+                  blurRadius: 30,
+                  offset: Offset(0, 14),
+                ),
+              ],
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 16, 8),
+            padding: EdgeInsets.fromLTRB(
+              mobile ? 10 : 12,
+              mobile ? 10 : 12,
+              mobile ? 14 : 16,
+              mobile ? 9 : 8,
+            ),
             child: Row(
               children: [
                 PartySegmented<_PanelTab>(
@@ -235,13 +252,13 @@ class _PartyChatPanelState extends State<PartyChatPanel> {
                   ],
                 ),
                 const Spacer(),
-                if (_tab == _PanelTab.chat && party.onlineCount > 0)
+                if (_tab == _PanelTab.chat && party.onlineCount > 0 && !mobile)
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
-                        width: 5.5,
-                        height: 5.5,
+                        width: mobile ? 6.5 : 5.5,
+                        height: mobile ? 6.5 : 5.5,
                         decoration: const BoxDecoration(
                           color: Color(0xFF6EE7A8),
                           shape: BoxShape.circle,
@@ -252,8 +269,10 @@ class _PartyChatPanelState extends State<PartyChatPanel> {
                         '${party.onlineCount} watching',
                         style: TextStyle(
                           color: p.textMuted,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w500,
+                          fontSize: mobile ? 12 : 11.5,
+                          fontWeight: mobile
+                              ? FontWeight.w600
+                              : FontWeight.w500,
                         ),
                       ),
                     ],
@@ -278,6 +297,107 @@ class _PartyChatPanelState extends State<PartyChatPanel> {
     String typing,
   ) {
     final reactionBar = widget.reactions;
+    if (MobileUi.enabled) {
+      return Column(
+        children: [
+          Expanded(
+            child: messages.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 28),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: p.text.withValues(alpha: 0.05),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.forum_outlined,
+                              size: 18,
+                              color: p.textMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'No messages yet.\nSay hello below.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: p.textMuted,
+                              fontSize: 12.8,
+                              height: 1.45,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    controller: _scroll,
+                    reverse: true,
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+                    itemCount: messages.length,
+                    itemBuilder: (context, index) => Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _MessageRow(
+                        palette: p,
+                        message: messages[messages.length - 1 - index],
+                      ),
+                    ),
+                  ),
+          ),
+          if (typing.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '$typing…',
+                  style: TextStyle(
+                    color: p.textMuted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
+          if (_unread > 0 && !_atBottom)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: _SoftActionChip(
+                icon: Icons.arrow_downward_rounded,
+                label: '$_unread new message${_unread == 1 ? '' : 's'}',
+                onTap: () => _scrollToBottom(animate: true),
+              ),
+            ),
+          // Docked composer tray: reactions sit directly over the input inside
+          // one bottom surface so the chat reads as a single panel.
+          Container(
+            decoration: BoxDecoration(
+              color: p.surface2.withValues(alpha: 0.55),
+              border: Border(top: BorderSide(color: p.border)),
+            ),
+            padding: const EdgeInsets.fromLTRB(12, 9, 12, 11),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (reactionBar != null) ...[
+                  Center(child: reactionBar),
+                  const SizedBox(height: 8),
+                ],
+                _buildComposer(p, mobile: true),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
     return Column(
       children: [
         Expanded(
@@ -360,71 +480,78 @@ class _PartyChatPanelState extends State<PartyChatPanel> {
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      decoration: BoxDecoration(
-                        color: p.text.withValues(alpha: 0.055),
-                        borderRadius: BorderRadius.circular(22),
-                      ),
-                      child: TextField(
-                        controller: _message,
-                        maxLength: 1000,
-                        textInputAction: TextInputAction.send,
-                        style: TextStyle(
-                          color: p.text,
-                          fontSize: 13,
-                          height: 1.3,
-                        ),
-                        cursorColor: p.accent,
-                        decoration: InputDecoration(
-                          hintText: 'Write a message…',
-                          hintStyle: TextStyle(
-                            color: p.textMuted,
-                            fontSize: 13,
-                          ),
-                          counterText: '',
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 11,
-                          ),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                        ),
-                        onChanged: _onChanged,
-                        onSubmitted: (_) => _send(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _SendButton(
-                    palette: p,
-                    controller: _message,
-                    sending: _sending,
-                    onSend: _send,
-                  ),
-                ],
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 7),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Text(
-                    _error!,
-                    style: TextStyle(color: p.danger, fontSize: 11.5),
-                  ),
-                ),
-              ],
-            ],
-          ),
+          child: _buildComposer(p, mobile: false),
         ),
+      ],
+    );
+  }
+
+  /// Message box and send action. Mobile uses a slightly larger field inside
+  /// the docked tray; desktop keeps the original inline composer.
+  Widget _buildComposer(AnimePalette p, {required bool mobile}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(
+                  color: p.text.withValues(alpha: mobile ? 0.06 : 0.055),
+                  borderRadius: BorderRadius.circular(22),
+                  border: mobile ? Border.all(color: p.border) : null,
+                ),
+                child: TextField(
+                  controller: _message,
+                  maxLength: 1000,
+                  textInputAction: TextInputAction.send,
+                  style: TextStyle(
+                    color: p.text,
+                    fontSize: mobile ? 14 : 13,
+                    height: 1.3,
+                  ),
+                  cursorColor: p.accent,
+                  decoration: InputDecoration(
+                    hintText: 'Write a message…',
+                    hintStyle: TextStyle(
+                      color: p.textMuted,
+                      fontSize: mobile ? 14 : 13,
+                    ),
+                    counterText: '',
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(
+                      vertical: mobile ? 12 : 11,
+                    ),
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                  ),
+                  onChanged: _onChanged,
+                  onSubmitted: (_) => _send(),
+                ),
+              ),
+            ),
+            SizedBox(width: mobile ? 10 : 8),
+            _SendButton(
+              palette: p,
+              controller: _message,
+              sending: _sending,
+              onSend: _send,
+            ),
+          ],
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 7),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              _error!,
+              style: TextStyle(color: p.danger, fontSize: mobile ? 12.5 : 11.5),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -577,6 +704,7 @@ class _MessageRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
+    final mobile = MobileUi.enabled;
     if (message.system) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
@@ -585,7 +713,7 @@ class _MessageRow extends StatelessWidget {
           textAlign: TextAlign.center,
           style: TextStyle(
             color: p.textMuted,
-            fontSize: 11.5,
+            fontSize: mobile ? 12 : 11.5,
             height: 1.35,
             fontWeight: FontWeight.w500,
           ),
@@ -596,7 +724,7 @@ class _MessageRow extends StatelessWidget {
     final avatar = PartyAvatar(
       name: message.name,
       url: message.avatarUrl,
-      size: 24,
+      size: mobile ? 26 : 24,
       highlighted: mine,
     );
     return Row(
@@ -622,7 +750,7 @@ class _MessageRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: p.textSecondary,
-                          fontSize: 11.5,
+                          fontSize: mobile ? 12.3 : 11.5,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -630,7 +758,10 @@ class _MessageRow extends StatelessWidget {
                     const SizedBox(width: 6),
                     Text(
                       partyMessageTime(message.createdAt),
-                      style: TextStyle(color: p.textMuted, fontSize: 10.5),
+                      style: TextStyle(
+                        color: p.textMuted,
+                        fontSize: mobile ? 11 : 10.5,
+                      ),
                     ),
                   ],
                 ),
@@ -654,7 +785,11 @@ class _MessageRow extends StatelessWidget {
                 ),
                 child: Text(
                   message.body,
-                  style: TextStyle(color: p.text, fontSize: 12.8, height: 1.42),
+                  style: TextStyle(
+                    color: p.text,
+                    fontSize: mobile ? 13.4 : 12.8,
+                    height: 1.42,
+                  ),
                 ),
               ),
             ],
@@ -682,10 +817,11 @@ class _MemberRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
+    final mobile = MobileUi.enabled;
     final online = member.isOnline;
     final dot = online ? const Color(0xFF6EE7A8) : p.textMuted;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      padding: EdgeInsets.symmetric(horizontal: 6, vertical: mobile ? 8 : 6),
       child: Row(
         children: [
           Stack(
@@ -694,7 +830,7 @@ class _MemberRow extends StatelessWidget {
               PartyAvatar(
                 name: member.name,
                 url: member.avatarUrl,
-                size: 30,
+                size: mobile ? 32 : 30,
                 highlighted: member.isSelf,
               ),
               Positioned(
@@ -726,7 +862,7 @@ class _MemberRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: p.text,
-                          fontSize: 12.8,
+                          fontSize: mobile ? 13.5 : 12.8,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -756,7 +892,7 @@ class _MemberRow extends StatelessWidget {
                     color: member.isTyping && !member.isSelf
                         ? p.accent
                         : p.textMuted,
-                    fontSize: 11,
+                    fontSize: mobile ? 12 : 11,
                   ),
                 ),
               ],
@@ -823,6 +959,69 @@ class _MemberRow extends StatelessWidget {
 }
 
 Future<bool> _confirmRemove(BuildContext context, String name) async {
+  if (MobileUi.enabled) {
+    final result = await showMobileSheet<bool>(
+      context,
+      builder: (sheetContext) {
+        final p = sheetContext.animePalette;
+        return MobileSheetShell(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Remove this viewer?',
+                style: TextStyle(
+                  color: p.text,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                '$name will leave the room and will not be able to chat or '
+                'follow playback until they join again with the code.',
+                style: TextStyle(
+                  color: p.textSecondary,
+                  fontSize: 13.5,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 22),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 50,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(sheetContext, false),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SizedBox(
+                      height: 50,
+                      child: FilledButton(
+                        onPressed: () => Navigator.pop(sheetContext, true),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: p.danger,
+                        ),
+                        child: const Text('Remove'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    return result == true;
+  }
   final result = await showDialog<bool>(
     context: context,
     barrierColor: Colors.black.withValues(alpha: 0.66),

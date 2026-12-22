@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../mobile/mobile_ui.dart';
+import '../mobile/widgets/mobile_sheet.dart';
 import '../models/anime_media.dart';
 import '../services/anilist_service.dart';
 import '../theme/app_theme.dart';
@@ -28,12 +30,19 @@ class PartySetup {
   final DateTime? startAt;
 }
 
-Future<PartySetup?> showPartyCreateSheet(BuildContext context) =>
-    showDialog<PartySetup>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.66),
+Future<PartySetup?> showPartyCreateSheet(BuildContext context) {
+  if (MobileUi.enabled) {
+    return showMobileSheet<PartySetup>(
+      context,
       builder: (_) => const _PartyCreateSheet(),
     );
+  }
+  return showDialog<PartySetup>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.66),
+    builder: (_) => const _PartyCreateSheet(),
+  );
+}
 
 class _PartyCreateSheet extends StatefulWidget {
   const _PartyCreateSheet();
@@ -275,31 +284,7 @@ class _PartyCreateSheetState extends State<_PartyCreateSheet> {
     final canCreate =
         chosen != null && season != null && !_loadingSeasons && !_loading;
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 22),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 640,
-          maxHeight: screen.height - 44,
-        ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: p.surface1,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: p.border),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x99000000),
-                blurRadius: 48,
-                offset: Offset(0, 22),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: SingleChildScrollView(
+    final body = SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -523,25 +508,25 @@ class _PartyCreateSheetState extends State<_PartyCreateSheet> {
                     ),
                   ],
                   const SizedBox(height: 20),
-                  Row(
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 10,
+                    runSpacing: 10,
                     children: [
-                      Expanded(
-                        child: Text(
-                          'You control playback. Everyone else follows and '
-                          'can chat.',
-                          style: TextStyle(
-                            color: p.textMuted,
-                            fontSize: 12,
-                            height: 1.45,
-                          ),
+                      Text(
+                        'You control playback. Everyone else follows and '
+                        'can chat.',
+                        style: TextStyle(
+                          color: p.textMuted,
+                          fontSize: 12,
+                          height: 1.45,
                         ),
                       ),
-                      const SizedBox(width: 12),
                       OutlinedButton(
                         onPressed: () => Navigator.pop(context),
                         child: const Text('Cancel'),
                       ),
-                      const SizedBox(width: 10),
                       FilledButton.icon(
                         onPressed: canCreate ? _start : null,
                         icon: Icon(
@@ -558,7 +543,39 @@ class _PartyCreateSheetState extends State<_PartyCreateSheet> {
                   ),
                 ],
               ),
-            ),
+            );
+    if (MobileUi.enabled) {
+      return MobileSheetShell(
+        maxWidth: 720,
+        maxHeightFactor: 0.95,
+        child: body,
+      );
+    }
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 22),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 640,
+          maxHeight: screen.height - 44,
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: p.surface1,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: p.border),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x99000000),
+                blurRadius: 48,
+                offset: Offset(0, 22),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: body,
           ),
         ),
       ),

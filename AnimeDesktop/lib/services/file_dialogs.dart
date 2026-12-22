@@ -2,19 +2,45 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:ffi/ffi.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:path_provider/path_provider.dart';
 
-/// Opens the native Windows "open file" dialog inside this process.
+/// Opens the platform "open file" dialog and returns the chosen path.
 ///
-/// The dialog used to be shown by a child `powershell -STA` running a WinForms
-/// `OpenFileDialog`. Twice that path left the app process gone while the
-/// dialog was still on screen: the app had no window to come back to once the
-/// child finally exited. Comdlg32 keeps the dialog in our own process, so
-/// there is no child to outlive us and no PowerShell dependency at all.
+/// Windows keeps the in-process native Comdlg32 dialog (with the exact filter
+/// syntax the app already passes). Android and other platforms use the system
+/// document picker through `file_picker`, translating the same filter string
+/// into allowed extensions.
 Future<String?> pickFile({
   String title = 'Choose a file',
   String filter = 'Supported files|*.xml;*.csv|All files|*.*',
 }) async {
-  if (!Platform.isWindows) return null;
+  if (!Platform.isWindows) {
+    try {
+      final extensions = _extensionsFromFilter(filter);
+      final picked = await FilePicker.pickFile(
+        dialogTitle: title,
+        type: extensions == null ? FileType.any : FileType.custom,
+        allowedExtensions: extensions,
+      );
+      if (picked == null) return null;
+      final direct = picked.path;
+      if (direct != null && direct.isNotEmpty) return direct;
+      // Android document pickers hand back a `content://` URI. Copy the bytes
+      // into the app cache so the rest of the app can treat it like a file.
+      final bytes = await picked.readAsBytes();
+      final temp = await getTemporaryDirectory();
+      final safeName = picked.name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+      final target = File(
+        '${temp.path}${Platform.pathSeparator}'
+        'picked_${DateTime.now().microsecondsSinceEpoch}_$safeName',
+      );
+      await target.writeAsBytes(bytes, flush: true);
+      return target.path;
+    } on Object {
+      return null;
+    }
+  }
   final open = calloc.allocate<_OpenFileNameW>(sizeOf<_OpenFileNameW>());
   final file = calloc.allocate<Uint16>(_maxPath * 2).cast<Utf16>();
   final filterPtr = _filterToNative(filter);
@@ -44,6 +70,19 @@ Future<String?> pickFile({
     calloc.free(filterPtr);
     calloc.free(titlePtr);
   }
+}
+
+/// `'MAL XML / AniList CSV|*.xml;*.csv|All files|*.*'` becomes `['xml', 'csv']`,
+/// or null when any file is accepted.
+List<String>? _extensionsFromFilter(String filter) {
+  final parts = filter.split('|');
+  if (parts.length < 2) return null;
+  final extensions = parts[1]
+      .split(';')
+      .map((item) => item.trim().replaceAll('*', '').replaceAll('.', ''))
+      .where((item) => item.isNotEmpty && item != '*')
+      .toList();
+  return extensions.isEmpty ? null : extensions;
 }
 
 /// An `OPENFILENAMEW` filter is label/pattern pairs separated by NULs and

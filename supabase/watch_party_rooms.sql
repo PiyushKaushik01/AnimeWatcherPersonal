@@ -97,6 +97,43 @@ $$;
 create index if not exists party_rooms_public_status_idx
   on public.party_rooms (visibility, status, updated_at desc);
 
+-- One active room per person -------------------------------------------------
+-- A host can hold only one live or scheduled room at a time. Older rows may
+-- already have duplicates, so keep the most recently updated room and retire
+-- the rest before adding the unique index that enforces the rule.
+do $$
+declare
+  v_code text;
+begin
+  for v_code in
+    select code
+      from (
+        select code,
+               row_number() over (
+                 partition by host_profile_id
+                 order by updated_at desc, created_at desc
+               ) as rn
+          from public.party_rooms
+         where status <> 'ended'
+      ) ranked
+     where rn > 1
+  loop
+    delete from public.party_messages  where room = v_code;
+    delete from public.party_reactions where room = v_code;
+    update public.party_rooms
+       set status     = 'ended',
+           ended_at   = coalesce(ended_at, now()),
+           playing    = false,
+           updated_at = now()
+     where code = v_code;
+  end loop;
+end
+$$;
+
+create unique index if not exists party_rooms_one_active_per_host_idx
+  on public.party_rooms (host_profile_id)
+  where status <> 'ended';
+
 -- Rows written before auth-based ownership used caller-supplied ids such as
 -- 'u:name', which no verified auth.uid() can own. Remove them once so the
 -- policies below never expose orphaned data.
@@ -284,6 +321,9 @@ begin
   if v_uid is null then
     return jsonb_build_object('ok', false, 'error', 'not_authenticated');
   end if;
+  -- Serialize creates from separate devices/sessions for the same account.
+  -- The partial unique index below remains the final invariant guard.
+  perform pg_advisory_xact_lock(hashtextextended(v_uid, 0));
   if v_code !~ '^[a-z0-9-]{6,32}$' then
     return jsonb_build_object('ok', false, 'error', 'bad_code');
   end if;
@@ -300,6 +340,41 @@ begin
   v_name := left(v_name, 40);
 
   begin
+    -- One active room per person: creating a new room ends every room this
+    -- account still hosts (live or scheduled, on this or another device) and
+    -- clears that room's chat and reactions, matching party_end_room(). This
+    -- sits inside the insert's exception block so a taken code rolls the
+    -- previous room back to active before the client retries.
+    delete from public.party_messages
+     where room in (
+       select code from public.party_rooms
+        where host_profile_id = v_uid
+          and status <> 'ended'
+          and code <> v_code
+     );
+    delete from public.party_reactions
+     where room in (
+       select code from public.party_rooms
+        where host_profile_id = v_uid
+          and status <> 'ended'
+          and code <> v_code
+     );
+    update public.party_members m
+       set typing_at = null
+      from public.party_rooms r
+     where m.room = r.code
+       and r.host_profile_id = v_uid
+       and r.status <> 'ended'
+       and r.code <> v_code;
+    update public.party_rooms
+       set status     = 'ended',
+           ended_at   = now(),
+           playing    = false,
+           updated_at = now()
+     where host_profile_id = v_uid
+       and status <> 'ended'
+       and code <> v_code;
+
     insert into public.party_rooms
       (code, name, visibility, host_profile_id, host_name, anime_id,
        anime_title, cover_url, episode, episode_total, position_ms, playing,
@@ -871,6 +946,15 @@ begin
   end if;
   if p_new_host_id = v_uid then
     return jsonb_build_object('ok', true);
+  end if;
+  if exists (
+    select 1
+      from public.party_rooms
+     where host_profile_id = p_new_host_id
+       and status <> 'ended'
+       and code <> p_room
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'hosting_other');
   end if;
 
   update public.party_members

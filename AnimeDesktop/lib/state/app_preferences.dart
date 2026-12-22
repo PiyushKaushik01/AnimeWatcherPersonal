@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import '../models/anime_media.dart';
 import '../services/anilist_service.dart';
+import '../services/app_paths.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -11,6 +12,7 @@ class AppPreferences extends ChangeNotifier {
   static const _apiBaseKey = 'streaming-api-base';
   static const _autoStartKey = 'streaming-auto-start-server';
   static const _serverDirKey = 'streaming-server-dir';
+  static const _mangaWebsiteKey = 'manga-website-url';
   static const _tokensKey = 'anilist-tokens';
 
   ThemeMode _themeMode = ThemeMode.dark;
@@ -22,6 +24,7 @@ class AppPreferences extends ChangeNotifier {
   /// need another trip through the browser.
   final Map<String, String> _anilistTokens = {};
   String streamingApiBase = 'http://localhost:4000';
+  String mangaWebsiteUrl = 'https://comix.ws';
   bool autoStartServer = true;
   String serverProjectDir = '';
   List<AnimeMedia> _myList = [];
@@ -58,6 +61,10 @@ class AppPreferences extends ChangeNotifier {
       }
       final apiBase = values[_apiBaseKey] as String? ?? '';
       if (apiBase.trim().isNotEmpty) streamingApiBase = cleanApiBase(apiBase);
+      final mangaUrl = values[_mangaWebsiteKey] as String? ?? '';
+      if (mangaUrl.trim().isNotEmpty) {
+        mangaWebsiteUrl = cleanMangaWebsiteUrl(mangaUrl);
+      }
       autoStartServer = values[_autoStartKey] != 'false';
       serverProjectDir = (values[_serverDirKey] as String? ?? '').trim();
       aniListService.setToken(anilistToken);
@@ -240,6 +247,31 @@ class AppPreferences extends ChangeNotifier {
     await _save();
   }
 
+  /// Adds a title to the local list or updates its existing entry. Used when
+  /// no AniList account is linked (imported lists and offline profiles).
+  Future<void> upsertLocalEntry(
+    AnimeMedia media, {
+    required String status,
+    required int progress,
+    double? score,
+  }) async {
+    final updated = media.copyWith(
+      listStatus: status,
+      listProgress: progress,
+      listScore: score,
+      listUpdatedAt: DateTime.now(),
+    );
+    final exists = _myList.any((item) => item.id == media.id);
+    _myList = exists
+        ? [
+            for (final item in _myList)
+              if (item.id == media.id) updated else item,
+          ]
+        : [..._myList, updated];
+    notifyListeners();
+    await _save();
+  }
+
   /// `localhost:4000`, `http://127.0.0.1:4100/` and full URLs all end up as a
   /// scheme-qualified base without a trailing slash.
   static String cleanApiBase(String value) {
@@ -252,6 +284,23 @@ class AppPreferences extends ChangeNotifier {
       base = base.substring(0, base.length - 1);
     }
     return base;
+  }
+
+  static String cleanMangaWebsiteUrl(String value) {
+    final parsed = Uri.tryParse(value.trim());
+    if (parsed == null ||
+        (parsed.scheme != 'http' && parsed.scheme != 'https') ||
+        parsed.host.isEmpty) {
+      throw const FormatException('Enter a valid HTTP or HTTPS website URL.');
+    }
+    final normalized = parsed.replace(fragment: '').toString();
+    return normalized.replaceFirst(RegExp(r'/+$'), '');
+  }
+
+  Future<void> saveMangaWebsiteUrl(String value) async {
+    mangaWebsiteUrl = cleanMangaWebsiteUrl(value);
+    notifyListeners();
+    await _save();
   }
 
   Future<void> toggleTheme() async {
@@ -268,16 +317,7 @@ class AppPreferences extends ChangeNotifier {
     await _save();
   }
 
-  File _settingsFile() {
-    final root =
-        Platform.environment['APPDATA'] ??
-        Platform.environment['USERPROFILE'] ??
-        Directory.current.path;
-    return File(
-      '$root${Platform.pathSeparator}AnimeDesktop'
-      '${Platform.pathSeparator}preferences.json',
-    );
-  }
+  File _settingsFile() => AppPaths.file('preferences.json');
 
   Future<void> _save() async {
     try {
@@ -295,6 +335,7 @@ class AppPreferences extends ChangeNotifier {
           _apiBaseKey: streamingApiBase,
           _autoStartKey: autoStartServer ? 'true' : 'false',
           _serverDirKey: serverProjectDir,
+          _mangaWebsiteKey: mangaWebsiteUrl,
         }),
       );
     } on Object {

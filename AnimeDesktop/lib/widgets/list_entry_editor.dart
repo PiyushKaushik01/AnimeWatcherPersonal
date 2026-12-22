@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import '../mobile/mobile_ui.dart';
+import '../mobile/sheets/mobile_entry_editor.dart';
 import '../models/anime_media.dart';
 import '../services/anilist_service.dart';
 import '../theme/app_theme.dart';
@@ -23,6 +25,9 @@ Future<AniListEntryResult?> showAniListEntryEditor(
   AnimeMedia media, {
   String? defaultStatus,
 }) async {
+  if (MobileUi.enabled) {
+    return showMobileEntryEditor(context, media, defaultStatus: defaultStatus);
+  }
   var status = media.listStatus ?? defaultStatus ?? 'PLANNING';
   var progress = media.listProgress ?? 0;
   var score = media.listScore?.toInt() ?? 0;

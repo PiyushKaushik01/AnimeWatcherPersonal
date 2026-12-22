@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/profile.dart';
 import 'anilist_service.dart';
+import 'app_paths.dart';
 import 'supabase_auth.dart';
 import 'supabase_client.dart';
 
@@ -377,13 +378,7 @@ class ProfileStore extends ChangeNotifier {
     return path.substring(dot).toLowerCase();
   }
 
-  Directory _root() {
-    final root =
-        Platform.environment['APPDATA'] ??
-        Platform.environment['USERPROFILE'] ??
-        Directory.current.path;
-    return Directory('$root${Platform.pathSeparator}AnimeDesktop');
-  }
+  Directory _root() => AppPaths.dataDirectory;
 
   File _file() => File('${_root().path}${Platform.pathSeparator}profiles.json');
 

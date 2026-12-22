@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../mobile/mobile_ui.dart';
+import '../mobile/sheets/mobile_profile_dialogs.dart';
 import '../models/profile.dart';
 import '../services/file_dialogs.dart';
 import '../services/profile_store.dart';
@@ -351,6 +353,10 @@ Future<void> showProfileEditor(
   BuildContext context, [
   AppProfile? profile,
 ]) async {
+  if (MobileUi.enabled) {
+    await showMobileProfileEditor(context, profile);
+    return;
+  }
   final store = ProfileStore.instance;
   final name = TextEditingController(text: profile?.name ?? '');
   String? pickedAvatar;
@@ -463,6 +469,10 @@ Future<void> showProfileEditor(
 }
 
 Future<void> showProfileSwitcher(BuildContext context) async {
+  if (MobileUi.enabled) {
+    await showMobileProfileSwitcher(context);
+    return;
+  }
   final store = ProfileStore.instance;
   var addRequested = false;
   final picked = await showDialog<AppProfile>(
@@ -527,6 +537,17 @@ Future<void> showProfileSwitcher(BuildContext context) async {
 }
 
 Future<void> _removeProfile(BuildContext context, AppProfile profile) async {
+  if (MobileUi.enabled) {
+    final prefs = context.read<AppPreferences>();
+    final wasActive = ProfileStore.instance.active?.id == profile.id;
+    final confirmed = await showMobileRemoveProfileConfirm(context, profile);
+    if (!confirmed || !context.mounted) return;
+    if (wasActive && profile.isAniList && profile.anilistUserId != null) {
+      await prefs.unlinkAniList(userId: profile.anilistUserId);
+    }
+    await ProfileStore.instance.remove(profile.id);
+    return;
+  }
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(

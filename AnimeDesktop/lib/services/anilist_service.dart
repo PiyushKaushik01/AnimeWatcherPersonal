@@ -4,6 +4,20 @@ import 'dart:io';
 
 import '../models/anime_media.dart';
 
+/// One episode entry from AniList's streaming metadata.
+class EpisodePreview {
+  const EpisodePreview({
+    required this.title,
+    required this.thumbnail,
+    this.site = '',
+  });
+
+  /// Episode title with the leading "Episode N - " marker removed.
+  final String title;
+  final String thumbnail;
+  final String site;
+}
+
 class AniListService {
   AniListService({HttpClient? client}) : _client = client ?? HttpClient();
 
@@ -664,6 +678,76 @@ class AniListService {
           ? null
           : (studioNodes.first as Map<String, dynamic>)['name'] as String?,
     );
+  }
+
+  /// Episode previews exposed by AniList's legal streaming metadata: the
+  /// episode still, a clean episode title and the streaming site. Some anime
+  /// have no entries or only a subset of episodes, so callers keep the series
+  /// artwork as a fallback for missing numbers.
+  Future<Map<int, EpisodePreview>> fetchEpisodePreviews(int id) async {
+    final data = await _request(
+      '''query PlayerEpisodePreviews(\$id: Int!) {
+        Media(id: \$id, type: ANIME) {
+          streamingEpisodes { title thumbnail site }
+        }
+      }''',
+      {'id': id},
+    );
+    final raw = data['Media']?['streamingEpisodes'];
+    if (raw is! List) return const {};
+    final result = <int, EpisodePreview>{};
+    final prefix = RegExp(
+      r'^\s*(?:episode|ep\.?|e|#)\s*(\d+)\b',
+      caseSensitive: false,
+    );
+    final trailing = RegExp(
+      r'\b(?:episode|ep\.?|e|#)\s*(\d+)\s*$',
+      caseSensitive: false,
+    );
+    final anywhere = RegExp(
+      r'\b(?:episode|ep\.?|#)\s*(\d+)\b',
+      caseSensitive: false,
+    );
+    final separator = RegExp(r'^\s*[-–—:·|]\s*');
+    for (final node in raw) {
+      if (node is! Map<String, dynamic>) continue;
+      final title = (node['title'] as String? ?? '').trim();
+      final thumbnail = (node['thumbnail'] as String? ?? '').trim();
+      final site = (node['site'] as String? ?? '').trim();
+      final match =
+          prefix.firstMatch(title) ??
+          trailing.firstMatch(title) ??
+          anywhere.firstMatch(title) ??
+          RegExp(r'^\s*(\d+)\s*[-:|]').firstMatch(title);
+      final parsed = int.tryParse(match?.group(1) ?? '');
+      // AniList only returns selected licensed-stream entries. Never assign
+      // an unnumbered item to the next episode: streamingEpisodes can be
+      // sparse or out of order, and that would attach the wrong still/title.
+      if (parsed == null || parsed < 1) continue;
+      final number = parsed;
+      var clean = title;
+      if (match != null && match.start == 0) {
+        clean = title.substring(match.end).replaceFirst(separator, '').trim();
+      } else if (match != null) {
+        clean = title.substring(0, match.start).trim();
+      }
+      if (thumbnail.isEmpty && clean.isEmpty) continue;
+      result[number] = EpisodePreview(
+        title: clean,
+        thumbnail: thumbnail,
+        site: site,
+      );
+    }
+    return result;
+  }
+
+  /// Thumbnail-only view of [fetchEpisodePreviews].
+  Future<Map<int, String>> fetchEpisodeThumbnails(int id) async {
+    final previews = await fetchEpisodePreviews(id);
+    return {
+      for (final entry in previews.entries)
+        if (entry.value.thumbnail.isNotEmpty) entry.key: entry.value.thumbnail,
+    };
   }
 
   /// Loads a character's biography on demand (used by the character modal so

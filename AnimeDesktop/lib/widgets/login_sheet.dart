@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../mobile/mobile_ui.dart';
+import '../mobile/widgets/mobile_sheet.dart';
 import '../models/profile.dart';
 import '../services/anilist_auth.dart';
 import '../services/anilist_service.dart';
@@ -28,11 +30,16 @@ class LoginOutcome {
 /// [linkTo] opens the sheet focused on connecting AniList to an existing local
 /// profile instead of creating a new one.
 Future<void> showLoginSheet(BuildContext context, {AppProfile? linkTo}) async {
-  final outcome = await showDialog<LoginOutcome>(
-    context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.66),
-    builder: (_) => _LoginSheet(linkTo: linkTo),
-  );
+  final outcome = MobileUi.enabled
+      ? await showMobileSheet<LoginOutcome>(
+          context,
+          builder: (_) => _LoginSheet(linkTo: linkTo, sheet: true),
+        )
+      : await showDialog<LoginOutcome>(
+          context: context,
+          barrierColor: Colors.black.withValues(alpha: 0.66),
+          builder: (_) => _LoginSheet(linkTo: linkTo),
+        );
   if (outcome == null || !context.mounted) return;
   if (outcome.listPath != null) {
     await showImportListFlow(context, presetPath: outcome.listPath);
@@ -47,9 +54,12 @@ Future<void> linkAniListToProfile(BuildContext context, AppProfile profile) =>
     showLoginSheet(context, linkTo: profile);
 
 class _LoginSheet extends StatefulWidget {
-  const _LoginSheet({this.linkTo});
+  const _LoginSheet({this.linkTo, this.sheet = false});
 
   final AppProfile? linkTo;
+
+  /// Present as a keyboard-aware bottom sheet instead of a desktop dialog.
+  final bool sheet;
 
   @override
   State<_LoginSheet> createState() => _LoginSheetState();
@@ -298,35 +308,11 @@ class _LoginSheetState extends State<_LoginSheet> {
       avatarPath: _avatarPath ?? '',
     );
 
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 560,
-          maxHeight: screen.height - 52,
-        ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: p.surface1,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: p.borderStrong),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x99000000),
-                blurRadius: 48,
-                offset: Offset(0, 22),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(22),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(26, 20, 26, 22),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+    final content = SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(26, 20, 26, 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -674,7 +660,39 @@ class _LoginSheetState extends State<_LoginSheet> {
                   ),
                 ],
               ),
-            ),
+            );
+    if (widget.sheet) {
+      return MobileSheetShell(
+        maxWidth: 640,
+        maxHeightFactor: 0.94,
+        child: content,
+      );
+    }
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 560,
+          maxHeight: screen.height - 52,
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: p.surface1,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: p.borderStrong),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x99000000),
+                blurRadius: 48,
+                offset: Offset(0, 22),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: content,
           ),
         ),
       ),

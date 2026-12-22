@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'app_paths.dart';
+
 class SavedProgress {
   const SavedProgress({
     required this.seconds,
@@ -126,14 +128,5 @@ class PlayerStore {
     }
   }
 
-  File _file() {
-    final root =
-        Platform.environment['APPDATA'] ??
-        Platform.environment['USERPROFILE'] ??
-        Directory.current.path;
-    return File(
-      '$root${Platform.pathSeparator}AnimeDesktop'
-      '${Platform.pathSeparator}$_fileName',
-    );
-  }
+  File _file() => AppPaths.file(_fileName);
 }

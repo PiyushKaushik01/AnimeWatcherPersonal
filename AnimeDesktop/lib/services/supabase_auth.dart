@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../config/app_config.dart';
+import 'app_paths.dart';
 
 /// A failed Supabase Auth call with a sentence that is safe to show a person.
 class SupabaseAuthException implements Exception {
@@ -326,16 +327,7 @@ class SupabaseAuth {
     return url;
   }
 
-  File _storeFile() {
-    final root =
-        Platform.environment['APPDATA'] ??
-        Platform.environment['USERPROFILE'] ??
-        Directory.current.path;
-    return File(
-      '$root${Platform.pathSeparator}AnimeDesktop'
-      '${Platform.pathSeparator}supabase-auth.json',
-    );
-  }
+  File _storeFile() => AppPaths.file('supabase-auth.json');
 }
 
 /// The one auth state the app talks to.

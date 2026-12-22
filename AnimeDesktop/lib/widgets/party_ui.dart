@@ -1,10 +1,9 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../mobile/mobile_ui.dart';
+import '../mobile/widgets/mobile_sheet.dart';
 import '../services/watch_party_service.dart';
 import '../theme/app_theme.dart';
-
-String partyInviteLink(String code) => WatchPartyService.inviteLink(code);
 
 String partyCode(String code) => code.toUpperCase();
 
@@ -66,16 +65,103 @@ String partyMessageTime(DateTime date) {
   return partyClock(date);
 }
 
-Future<void> copyPartyInvite(BuildContext context, String code) async {
-  final link = partyInviteLink(code);
-  await Clipboard.setData(ClipboardData(text: link));
-  if (!context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text('Invite link copied · code ${partyCode(code)}'),
-      duration: const Duration(seconds: 2),
-    ),
+/// Warns that the profile already hosts an active room and that creating a new
+/// room ends that one first. Returns true when the person chooses to continue.
+Future<bool> confirmNewRoomEndsPrevious(
+  BuildContext context,
+  PartyRoom previous,
+) async {
+  const title = 'You already have an active room';
+  final message =
+      'You are hosting "${previous.name}" (${partyCode(previous.code)}). '
+      'Creating a new room will end that room for everyone. Its chat and '
+      'reactions will be deleted.';
+  if (MobileUi.enabled) {
+    final result = await showMobileSheet<bool>(
+      context,
+      builder: (sheetContext) {
+        final p = sheetContext.animePalette;
+        return MobileSheetShell(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  color: p.text,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                message,
+                style: TextStyle(
+                  color: p.textSecondary,
+                  fontSize: 13.5,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 22),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 50,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(sheetContext, false),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SizedBox(
+                      height: 50,
+                      child: FilledButton(
+                        onPressed: () => Navigator.pop(sheetContext, true),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: p.danger,
+                        ),
+                        child: const Text('End & continue'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    return result == true;
+  }
+  final result = await showDialog<bool>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.66),
+    builder: (dialogContext) {
+      final p = dialogContext.animePalette;
+      return AlertDialog(
+        backgroundColor: p.surface1,
+        title: const Text(title),
+        content: Text(message),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(backgroundColor: p.danger),
+            child: const Text('End & continue'),
+          ),
+        ],
+      );
+    },
   );
+  return result == true;
 }
 
 class PartyGlassCard extends StatelessWidget {

@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../mobile/mobile_ui.dart';
+import '../mobile/widgets/mobile_sheet.dart';
 import '../services/profile_store.dart';
 import '../services/watch_party_service.dart';
 import '../state/fullscreen_state.dart';
@@ -313,7 +315,9 @@ class _PartyRoomPageState extends State<PartyRoomPage> {
     // reactions above the composer, and host controls float on top. Before
     // the host goes live, the player swaps only its stage for the waiting
     // view, so the page around it stays identical between both states.
-    return Stack(
+    // On phones and tablets the player stacks details and chat vertically and
+    // the host controls open as a keyboard-safe bottom sheet.
+    final room = Stack(
       children: [
         Positioned.fill(
           child: PlayerPage(
@@ -324,58 +328,118 @@ class _PartyRoomPageState extends State<PartyRoomPage> {
             partyRoom: info,
             partyReactions: reactions,
             partyOverlay: _floatsOverlay(),
+            onHostControls: isHost ? _openHostControlsSheet : null,
+            onStartStream: isHost ? () => unawaited(_startStream()) : null,
           ),
         ),
         if (isHost) _hostOverlay(p),
       ],
     );
+    if (!MobileUi.enabled) return room;
+    return Scaffold(backgroundColor: p.background, body: room);
   }
 
-  /// Floating host controls: one button that opens a small panel with every
-  /// host setting (start stream, episode, visibility, invite, end room).
-  Widget _hostOverlay(AnimePalette p) => Positioned.fill(
-    child: ValueListenableBuilder<bool>(
-      valueListenable: appFullscreen,
-      builder: (context, fullscreen, _) {
-        final info = watchPartyService.info;
-        if (fullscreen || info == null) return const SizedBox.shrink();
-        return Stack(
-          children: [
-            Positioned(
-              right: 364,
-              bottom: 20,
-              child: _HostFab(
-                palette: p,
-                open: _hostPanelOpen,
-                onTap: () => setState(() => _hostPanelOpen = !_hostPanelOpen),
-              ),
-            ),
-            if (_hostPanelOpen)
-              Positioned(
-                right: 364,
-                bottom: 74,
-                width: 340,
-                child: _HostControlsPanel(
-                  palette: p,
-                  room: info,
-                  busy: _actionBusy,
-                  onClose: () => setState(() => _hostPanelOpen = false),
-                  onGoLive: _startStream,
-                  onEpisode: (episode) =>
-                      _run(() => watchPartyService.setEpisode(episode)),
-                  onVisibility: (publicRoom) => _run(
-                    () =>
-                        watchPartyService.setVisibility(publicRoom: publicRoom),
-                  ),
-                  onCopyInvite: () => copyPartyInvite(context, info.code),
-                  onEnd: _endRoom,
+  /// Host settings as a bottom sheet on touch devices.
+  Future<void> _openHostControlsSheet() async {
+    final info = watchPartyService.info;
+    if (info == null) return;
+    setState(() => _hostPanelOpen = true);
+    await showMobileSheet<void>(
+      context,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            final live = watchPartyService.info ?? info;
+            Future<void> runSheet(Future<String?> Function() action) async {
+              await _run(action);
+              if (mounted && sheetContext.mounted) setSheetState(() {});
+            }
+
+            return MobileSheetShell(
+              maxHeightFactor: 0.88,
+              child: _HostControlsPanel(
+                palette: sheetContext.animePalette,
+                room: live,
+                busy: _actionBusy,
+                embedded: true,
+                onClose: () => Navigator.of(sheetContext).pop(),
+                onGoLive: () async {
+                  await _startStream();
+                  if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+                },
+                onEpisode: (episode) =>
+                    runSheet(() => watchPartyService.setEpisode(episode)),
+                onVisibility: (publicRoom) => runSheet(
+                  () => watchPartyService.setVisibility(publicRoom: publicRoom),
                 ),
+                onEnd: () async {
+                  Navigator.of(sheetContext).pop();
+                  await _endRoom();
+                },
               ),
-          ],
+            );
+          },
         );
       },
-    ),
-  );
+    );
+    if (mounted) setState(() => _hostPanelOpen = false);
+  }
+
+  /// Floating host controls on every platform: one button in the bottom-right
+  /// corner that opens a small panel on desktop and a keyboard-safe bottom
+  /// sheet on phones/tablets. The player page never embeds host controls in its
+  /// header, so nothing overlaps the anime details.
+  Widget _hostOverlay(AnimePalette p) {
+    final mobile = MobileUi.enabled;
+    final insets = MediaQuery.of(context);
+    final bottomInset =
+        insets.padding.bottom + (mobile ? insets.viewInsets.bottom : 0);
+    return Positioned.fill(
+      child: ValueListenableBuilder<bool>(
+        valueListenable: appFullscreen,
+        builder: (context, fullscreen, _) {
+          final info = watchPartyService.info;
+          if (fullscreen || info == null) return const SizedBox.shrink();
+          return Stack(
+            children: [
+              Positioned(
+                right: mobile ? 16 : 364,
+                bottom: mobile ? 16 + bottomInset : 20,
+                child: _HostFab(
+                  palette: p,
+                  open: mobile ? false : _hostPanelOpen,
+                  onTap: mobile
+                      ? _openHostControlsSheet
+                      : () => setState(() => _hostPanelOpen = !_hostPanelOpen),
+                ),
+              ),
+              if (_hostPanelOpen && !mobile)
+                Positioned(
+                  right: 364,
+                  bottom: 74,
+                  width: 340,
+                  child: _HostControlsPanel(
+                    palette: p,
+                    room: info,
+                    busy: _actionBusy,
+                    onClose: () => setState(() => _hostPanelOpen = false),
+                    onGoLive: _startStream,
+                    onEpisode: (episode) =>
+                        _run(() => watchPartyService.setEpisode(episode)),
+                    onVisibility: (publicRoom) => _run(
+                      () => watchPartyService.setVisibility(
+                        publicRoom: publicRoom,
+                      ),
+                    ),
+                    onEnd: _endRoom,
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
 
   Widget _floatsOverlay() => Stack(
     fit: StackFit.expand,
@@ -473,6 +537,7 @@ class _ReactionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.animePalette;
+    final touch = MobileUi.enabled;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
       decoration: BoxDecoration(
@@ -490,10 +555,13 @@ class _ReactionBar extends StatelessWidget {
               child: InkWell(
                 onTap: () => onReact(emoji),
                 child: SizedBox(
-                  width: 36,
-                  height: 30,
+                  width: touch ? 41 : 36,
+                  height: touch ? 40 : 30,
                   child: Center(
-                    child: Text(emoji, style: const TextStyle(fontSize: 17.5)),
+                    child: Text(
+                      emoji,
+                      style: TextStyle(fontSize: touch ? 19 : 17.5),
+                    ),
                   ),
                 ),
               ),
@@ -574,8 +642,8 @@ class _HostControlsPanel extends StatelessWidget {
     required this.onGoLive,
     required this.onEpisode,
     required this.onVisibility,
-    required this.onCopyInvite,
     required this.onEnd,
+    this.embedded = false,
   });
 
   final AnimePalette palette;
@@ -585,8 +653,11 @@ class _HostControlsPanel extends StatelessWidget {
   final VoidCallback onGoLive;
   final ValueChanged<int> onEpisode;
   final ValueChanged<bool> onVisibility;
-  final VoidCallback onCopyInvite;
   final VoidCallback onEnd;
+
+  /// True when shown inside [MobileSheetShell], which already supplies the
+  /// surface, radius and drag handle.
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) {
@@ -595,21 +666,25 @@ class _HostControlsPanel extends StatelessWidget {
     final canPrev = room.episode > 1;
     final canNext = total == null || room.episode < total;
     return Container(
-      constraints: const BoxConstraints(maxHeight: 500),
-      decoration: BoxDecoration(
-        color: p.surface1,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: p.border),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x80000000),
-            blurRadius: 42,
-            offset: Offset(0, 18),
-          ),
-        ],
-      ),
+      constraints: embedded ? null : const BoxConstraints(maxHeight: 500),
+      decoration: embedded
+          ? null
+          : BoxDecoration(
+              color: p.surface1,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: p.border),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x80000000),
+                  blurRadius: 42,
+                  offset: Offset(0, 18),
+                ),
+              ],
+            ),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        padding: embedded
+            ? const EdgeInsets.fromLTRB(18, 0, 18, 24)
+            : const EdgeInsets.fromLTRB(16, 12, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -761,47 +836,6 @@ class _HostControlsPanel extends StatelessWidget {
                   onChanged: busy ? null : onVisibility,
                 ),
               ],
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-              decoration: BoxDecoration(
-                color: p.surface2,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: p.border),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.link_rounded, size: 17, color: p.accent),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const PartyFieldLabel('Invite code'),
-                        const SizedBox(height: 2),
-                        Text(
-                          partyCode(room.code),
-                          style: TextStyle(
-                            color: p.text,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.5,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  _SquareButton(
-                    palette: p,
-                    color: p.surface3,
-                    icon: Icons.copy_rounded,
-                    tooltip: 'Copy invite link',
-                    onTap: onCopyInvite,
-                  ),
-                ],
-              ),
             ),
             const SizedBox(height: 14),
             Divider(height: 1, color: p.border),
@@ -1027,6 +1061,70 @@ class _StateCard extends StatelessWidget {
 }
 
 Future<bool> _confirmEndRoom(BuildContext context, String name) async {
+  if (MobileUi.enabled) {
+    final result = await showMobileSheet<bool>(
+      context,
+      builder: (sheetContext) {
+        final p = sheetContext.animePalette;
+        return MobileSheetShell(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'End this room for everyone?',
+                style: TextStyle(
+                  color: p.text,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Everyone in "$name" will be sent back to Watch party, the '
+                'room moves to Ended, and its chat and reactions are deleted '
+                'right away. This cannot be undone.',
+                style: TextStyle(
+                  color: p.textSecondary,
+                  fontSize: 13.5,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 22),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 50,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(sheetContext, false),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SizedBox(
+                      height: 50,
+                      child: FilledButton(
+                        onPressed: () => Navigator.pop(sheetContext, true),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: p.danger,
+                        ),
+                        child: const Text('End room'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    return result == true;
+  }
   final result = await showDialog<bool>(
     context: context,
     barrierColor: Colors.black.withValues(alpha: 0.66),
