@@ -8,7 +8,7 @@
 class AppConfig {
   const AppConfig._();
 
-  /// Supabase project that hosts watch party presence, chat and accounts.
+  /// Supabase project that hosts accounts and profile sync.
   static const supabaseUrl = 'https://qsltdtnsuzldgdnwapki.supabase.co';
 
   /// Public publishable key for [supabaseUrl].

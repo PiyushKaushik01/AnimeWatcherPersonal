@@ -1,6 +1,6 @@
 # AnimeWatcher Windows installer
 
-`AnimeWatcher-<version>-Setup.exe` installs the full app, its bundled streaming server and the Supabase setup files into any folder you choose.
+`AnimeWatcher-<version>-Setup.exe` installs the full app and its bundled streaming server into any folder you choose.
 
 ## What the installer does
 
@@ -9,7 +9,7 @@
 - Welcome page explains that Node.js is set up automatically.
 - Directory page lets you pick any install folder (default `C:\Program Files\AnimeWatcher`).
 - Optional components: Desktop shortcut and Start Menu shortcut (both on by default). The Node.js runtime section is required.
-- Copies everything from `dist\AnimeWatcher-<version>-win64` (player, Flutter runtime, `node_modules`, providers, SQL files, readme) and adds `app_icon.ico` and `Uninstall.exe`.
+- Copies everything from `dist\AnimeWatcher-<version>-win64` (player, Flutter runtime, `node_modules`, providers, readme) and adds `app_icon.ico` and `Uninstall.exe`.
 - Registers AnimeWatcher in Add or Remove Programs, adds an App Paths entry, and creates the shortcuts.
 - Finish page can launch the app or open the readme, and links to the Node.js download page only as a fallback if automatic setup failed.
 - Uninstall removes the app, shortcuts and registry entries. It keeps your profiles and settings in `%APPDATA%\AnimeDesktop`. Node.js stays installed, since other apps may use it.

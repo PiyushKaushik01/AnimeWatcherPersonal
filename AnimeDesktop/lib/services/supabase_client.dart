@@ -66,25 +66,6 @@ class SupabaseClient {
   Future<void> insert(String table, Map<String, dynamic> row) =>
       _send('POST', _rest(table), body: row, prefer: 'return=minimal');
 
-  /// Calls a database function (`/rest/v1/rpc/<name>`) and returns its JSON
-  /// object. The watch party's host rules live in these functions, so the app
-  /// cannot change a room's host or playback state with a plain table write.
-  Future<Map<String, dynamic>> rpc(
-    String function, [
-    Map<String, dynamic> params = const {},
-  ]) async {
-    final text = await _send(
-      'POST',
-      Uri.parse('$_url/rest/v1/rpc/$function'),
-      body: params,
-    );
-    if (text.trim().isEmpty) return const {};
-    final decoded = jsonDecode(text);
-    if (decoded is Map<String, dynamic>) return decoded;
-    if (decoded is List) return {'result': decoded};
-    return {'result': decoded};
-  }
-
   /// Updates the rows matched by [query] (for example `{'code': 'eq.k3m9xp'}`).
   Future<void> update(
     String table,
@@ -227,16 +208,13 @@ class SupabaseClient {
         detail.contains('no function matches');
     final hint = switch (status) {
       401 || 403 =>
-        'The server did not accept this session. Check the Supabase SQL files '
-            'are up to date and that anonymous sign-in is enabled.',
+        'The server did not accept this session. Check that anonymous sign-in '
+            'is enabled and try again.',
       404 when function =>
-        'The AniList sign-in helper is not deployed yet. Deploy '
-            'supabase/functions/anilist-token in Supabase.',
-      404 || _ when missingFunction || missingColumn =>
-        'The watch party database needs its latest setup. Run '
-            'supabase/watch_party_rooms.sql in Supabase, then try again.',
-      404 || _ when missingTable =>
-        'The database is not set up yet. Run the SQL files in supabase/ once.',
+        'The account helper is not available on the server right now. '
+            'Try again later.',
+      404 || _ when missingFunction || missingColumn || missingTable =>
+        'The account service needs to be updated. Try again later.',
       409 => 'That already exists. Try a different name or code.',
       _ =>
         'The request did not go through. Check your connection and try again.',

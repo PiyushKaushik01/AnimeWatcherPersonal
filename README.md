@@ -4,7 +4,7 @@
 
 **Your anime, all in one place.**
 
-Discover something new, keep your AniList list in sync, watch in a player that just works, and share the episode with friends — now on Windows PC and Android.
+Discover something new, keep your AniList list in sync, and watch in a player that just works — now on Windows PC and Android.
 
 **v1.0.0 · First official release · Windows + Android**
 
@@ -38,7 +38,7 @@ All files are on the [GitHub Releases page](https://github.com/PiyushKaushik01/A
 
 1. Download `AnimeWatcher-1.0.0-android-arm64.apk` on your phone or tablet.
 2. Open the file and allow installation from that app if Android asks.
-3. Launch **AnimeWatcher** — streaming, Watch Party and manga all work on the phone on their own.
+3. Launch **AnimeWatcher** — streaming and manga both work on the phone on their own.
 
 ---
 
@@ -62,21 +62,18 @@ Episode intro and ending markers from AniSkip are built into the player, with au
 ### 🕘 Your history, neatly kept
 Every episode you watch is saved in **History**, grouped by day so it's easy to jump back into a show. Remove individual titles or clear your history whenever you like.
 
-### 👥 Watch Party — watch together, apart
-Create a room or join friends with a code or invite link. The host starts the stream and controls playback while everyone follows along, with live chat and floating emoji reactions on the side. Browse public **Live** and **Ended** rooms, revisit your **My rooms** list, and manage everything from the host controls. Rooms work across Windows and Android, so PC and phone friends can watch together.
-
 ### 📖 Manga, right in the app
 Open **Manga** to read from your chosen manga website in a clean, edge-to-edge reader. The default is Comix, and you can change the website in Settings. Built-in ad blocking keeps pages clean by hiding ad containers and pop-ups.
 
 ### 🎨 Make it yours
-Pick a dark or light theme that suits you. On Windows, collapse the sidebar for more room or let it expand on hover. On Android, the interface adapts to your device: a comfortable bottom bar on phones and a navigation rail on bigger screens. Create a local profile with your own name and avatar for Watch Party.
+Pick a dark or light theme that suits you. On Windows, collapse the sidebar for more room or let it expand on hover. On Android, the interface adapts to your device: a comfortable bottom bar on phones and a navigation rail on bigger screens. Create a local profile with your own name and avatar.
 
 ### 🔄 Stay up to date
 - **On Windows:** open **Settings → App updates**, check for a new release, read its notes, and install it right from the app. AnimeWatcher downloads the installer, checks it's genuine, then restarts on the new version.
 - **On Android:** **Settings → App updates** checks the latest release and shows what's new, with a direct download link for the new APK.
 
 ### 🔒 Private by default
-No analytics, no telemetry, no account required just to browse. Your preferences, playback progress and local profiles stay on your device. AnimeWatcher only connects to online services — AniList, Watch Party and the manga site — when you use those features.
+No analytics, no telemetry, no account required just to browse. Your preferences, playback progress and local profiles stay on your device. AnimeWatcher only connects to online services — AniList and the manga site — when you use those features.
 
 ---
 
@@ -103,7 +100,6 @@ No analytics, no telemetry, no account required just to browse. Your preferences
 ## Good to know
 
 - Streaming sources come from public providers. If one source can't play an episode, AnimeWatcher automatically tries the next one.
-- Watch Party needs an internet connection and a profile (you can create one in Settings).
 - AniList sign-in happens securely in your browser and brings you back to the app when you're done.
 - Manga pages open from the website you choose in Settings; the built-in ad blocker filters intrusive ads and pop-ups.
 

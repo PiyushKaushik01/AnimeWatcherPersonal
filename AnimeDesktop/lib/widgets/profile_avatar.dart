@@ -7,7 +7,7 @@ import '../services/profile_store.dart';
 import '../theme/app_theme.dart';
 
 /// Avatar for a profile: a local file, the AniList picture, or initials when
-/// neither exists. One widget so the sidebar, dialogs and party all match.
+/// neither exists. One widget so the sidebar and dialogs all match.
 class ProfileAvatar extends StatelessWidget {
   const ProfileAvatar({
     required this.profile,

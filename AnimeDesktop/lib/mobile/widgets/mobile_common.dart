@@ -489,7 +489,7 @@ class MobileEmptyState extends StatelessWidget {
 }
 
 /// Standard phone page header used by the tab roots (Discover, My List,
-/// History, Watch Party, Settings).
+/// History, Settings).
 class MobilePageTitle extends StatelessWidget {
   const MobilePageTitle({
     required this.title,

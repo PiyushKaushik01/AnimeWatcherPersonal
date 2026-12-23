@@ -262,8 +262,8 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                     icon: Icons.person_rounded,
                     title: 'Account',
                     subtitle:
-                        'Profiles keep each viewer’s list, history and party '
-                        'identity separate on this device.',
+                        'Profiles keep each viewer’s list and history '
+                        'separate on this device.',
                     children: [
                       ListenableBuilder(
                         listenable: store,

@@ -85,7 +85,7 @@ Var IsUpdate
 !define MUI_COMPONENTSPAGE_SMALLDESC
 
 !define MUI_WELCOMEPAGE_TITLE "Welcome to the ${APP_NAME} ${APP_VERSION} setup"
-!define MUI_WELCOMEPAGE_TEXT "This installs ${APP_NAME} on this PC: the player, the bundled streaming server and the Supabase setup files.$\r$\n$\r$\nYou can choose any folder on the next page. Desktop and Start Menu shortcuts are created for you.$\r$\n$\r$\nSetup checks for Node.js 20 or newer. If it is missing, Setup downloads and installs Node.js automatically."
+!define MUI_WELCOMEPAGE_TEXT "This installs ${APP_NAME} on this PC: the player and the bundled streaming server.$\r$\n$\r$\nYou can choose any folder on the next page. Desktop and Start Menu shortcuts are created for you.$\r$\n$\r$\nSetup checks for Node.js 20 or newer. If it is missing, Setup downloads and installs Node.js automatically."
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -319,7 +319,7 @@ Section "AnimeWatcher app (required)" SEC_APP
   SetOverwrite on
 
   ; The complete staged release: player, Flutter runtime, streaming server,
-  ; providers, node_modules, Supabase SQL and readme.
+  ; providers, node_modules and readme.
   File /r "${STAGE_DIR}\*.*"
   File "/oname=app_icon.ico" "${ICON_FILE}"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -347,18 +347,18 @@ SectionEnd
 
 Section "Desktop shortcut" SEC_DESKTOP
   SetShellVarContext all
-  CreateShortCut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\app_icon.ico" 0 SW_SHOWNORMAL "" "Watch anime and host watch parties"
+  CreateShortCut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\app_icon.ico" 0 SW_SHOWNORMAL "" "Watch anime, keep your AniList in sync"
 SectionEnd
 
 Section "Start Menu shortcut" SEC_STARTMENU
   SetShellVarContext all
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
-  CreateShortCut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\app_icon.ico" 0 SW_SHOWNORMAL "" "Watch anime and host watch parties"
+  CreateShortCut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\app_icon.ico" 0 SW_SHOWNORMAL "" "Watch anime, keep your AniList in sync"
   CreateShortCut "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe" 0 SW_SHOWNORMAL "" "Uninstall ${APP_NAME}"
 SectionEnd
 
 LangString DESC_SEC_NODE ${LANG_ENGLISH} "Node.js 20 or newer for the bundled streaming server. If it is missing or older, Setup downloads and installs it automatically."
-LangString DESC_SEC_APP ${LANG_ENGLISH} "The AnimeWatcher player, its bundled streaming server and Supabase setup files."
+LangString DESC_SEC_APP ${LANG_ENGLISH} "The AnimeWatcher player and its bundled streaming server."
 LangString DESC_SEC_DESKTOP ${LANG_ENGLISH} "Put an AnimeWatcher shortcut on the Desktop."
 LangString DESC_SEC_STARTMENU ${LANG_ENGLISH} "Put AnimeWatcher and its uninstaller in the Start Menu."
 

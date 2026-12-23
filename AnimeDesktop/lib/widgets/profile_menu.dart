@@ -135,13 +135,6 @@ class _ProfileMenuButtonState extends State<ProfileMenuButton> {
           label: 'Import list (XML / CSV)',
           onPressed: () => showImportListFlow(host),
         ),
-        _item(
-          context,
-          p,
-          icon: Icons.groups_outlined,
-          label: 'Watch party',
-          onPressed: () => widget.router?.go('/party'),
-        ),
         if (!profile.isAniList)
           _item(
             context,

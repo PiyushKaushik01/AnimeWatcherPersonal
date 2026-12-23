@@ -17,15 +17,13 @@ const _mainRoots = <String>{
   '/my-list',
   '/history',
   '/manga',
-  '/party',
 };
 
 /// True while the route uses the full window/device without app chrome.
-bool _isImmersiveLocation(String location) =>
-    location.startsWith('/player') || location.startsWith('/party/room');
+bool _isImmersiveLocation(String location) => location.startsWith('/player');
 
 /// The mobile adaptive shell:
-///  * compact widths get the five-destination frosted bottom bar on root tabs;
+///  * compact widths get the four-destination frosted bottom bar on root tabs;
 ///  * 600dp+ widths get a slim translucent navigation rail with the extra
 ///    History destination and account / appearance / settings controls.
 class MobileShell extends StatelessWidget {
@@ -104,12 +102,6 @@ const _railDestinations = <_NavDestination>[
     Icons.menu_book_outlined,
     Icons.menu_book_rounded,
   ),
-  _NavDestination(
-    '/party',
-    'Watch Party',
-    Icons.groups_2_outlined,
-    Icons.groups_2_rounded,
-  ),
 ];
 
 const _bottomDestinations = <_NavDestination>[
@@ -131,12 +123,6 @@ const _bottomDestinations = <_NavDestination>[
     'Manga',
     Icons.menu_book_outlined,
     Icons.menu_book_rounded,
-  ),
-  _NavDestination(
-    '/party',
-    'Watch Party',
-    Icons.groups_2_outlined,
-    Icons.groups_2_rounded,
   ),
 ];
 

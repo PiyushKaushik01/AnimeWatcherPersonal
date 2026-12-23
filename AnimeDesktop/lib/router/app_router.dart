@@ -8,16 +8,13 @@ import '../mobile/pages/mobile_details_page.dart';
 import '../mobile/pages/mobile_history_page.dart';
 import '../mobile/pages/mobile_home_page.dart';
 import '../mobile/pages/mobile_library_page.dart';
-import '../mobile/pages/mobile_party_page.dart';
 import '../mobile/pages/mobile_settings_page.dart';
 import '../pages/browse_page.dart';
 import '../pages/home_page.dart';
 import '../pages/manga_page.dart';
 import '../pages/media_library_pages.dart';
 import '../pages/anilist_settings_page.dart';
-import '../pages/party_room_page.dart';
 import '../pages/player_page.dart';
-import '../pages/watch_party_page.dart';
 
 GoRouter buildAppRouter() =>
     MobileUi.enabled ? _buildMobileRouter() : _buildDesktopRouter();
@@ -61,15 +58,6 @@ GoRouter _buildDesktopRouter() => GoRouter(
       ),
     ),
     GoRoute(
-      path: '/party',
-      pageBuilder: (context, state) => _page(state, const WatchPartyPage()),
-    ),
-    GoRoute(
-      path: '/party/room/:code',
-      pageBuilder: (context, state) =>
-          _page(state, PartyRoomPage(code: state.pathParameters['code'] ?? '')),
-    ),
-    GoRoute(
       path: '/settings',
       pageBuilder: (context, state) =>
           _page(state, const AniListSettingsPage()),
@@ -80,7 +68,7 @@ GoRouter _buildDesktopRouter() => GoRouter(
 
 /// Mobile routes share one adaptive shell: a frosted bottom bar on phones and
 /// a navigation rail from 600dp. The shell itself decides when chrome is
-/// hidden (detail pushes, player, party room) from the current location.
+/// hidden (detail pushes, player) from the current location.
 GoRouter _buildMobileRouter() {
   late final GoRouter router;
   router = GoRouter(
@@ -135,18 +123,6 @@ GoRouter _buildMobileRouter() {
             ),
           ),
           GoRoute(
-            path: '/party',
-            pageBuilder: (context, state) =>
-                _mobilePage(state, const MobileWatchPartyPage()),
-          ),
-          GoRoute(
-            path: '/party/room/:code',
-            pageBuilder: (context, state) => _mobilePage(
-              state,
-              PartyRoomPage(code: state.pathParameters['code'] ?? ''),
-            ),
-          ),
-          GoRoute(
             path: '/settings',
             pageBuilder: (context, state) =>
                 _mobilePage(state, const MobileSettingsPage()),
@@ -168,8 +144,7 @@ Page<void> _mobilePage(GoRouterState state, Widget child) {
       path == '/browse' ||
       path == '/my-list' ||
       path == '/history' ||
-      path == '/manga' ||
-      path == '/party';
+      path == '/manga';
   if (root) {
     return NoTransitionPage<void>(key: state.pageKey, child: child);
   }

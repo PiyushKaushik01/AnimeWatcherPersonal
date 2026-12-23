@@ -2,7 +2,7 @@
 
 **Your anime, all in one place — for Windows PC and Android.**
 
-AnimeWatcher is a native app for discovering anime, syncing your AniList list, watching episodes in a reliable player, reading manga, and hosting or joining Watch Parties. Version **1.0.0** is the first official release for both Windows and Android.
+AnimeWatcher is a native app for discovering anime, syncing your AniList list, watching episodes in a reliable player, and reading manga. Version **1.0.0** is the first official release for both Windows and Android.
 
 > Looking for downloads and the full feature tour? Start with the [main README](../README.md) or the [1.0.0 release notes](../RELEASE_NOTES-1.0.0.md).
 
@@ -21,7 +21,6 @@ Every release is published on [GitHub Releases](https://github.com/PiyushKaushik
 - **Player:** automatic source selection and fallback, subtitles, sub/dub, mirror and episode switching, auto-next, resume, speed, volume and screenshots.
 - **Skip intros and outros:** AniSkip markers with optional automatic skipping.
 - **History:** day-grouped viewing history with quick resume and removal.
-- **Watch Party:** public or private rooms with invite codes and links, host-controlled playback, live chat and floating reactions. Works between Windows and Android.
 - **Manga:** edge-to-edge reader for your chosen manga website (Comix by default) with built-in ad blocking.
 - **Personal touches:** dark and light themes, a collapsible Windows sidebar, adaptive phone and tablet layouts on Android, and local profiles with names and avatars.
 - **Updates:** Windows can check, download, verify and install new releases from Settings; Android checks for new releases and provides the APK download.
@@ -61,4 +60,4 @@ flutter build apk --release   # builds the arm64 bundle with the embedded runtim
 
 - Keep the version in sync across `pubspec.yaml` (`version: 1.0.0+7`), `lib/services/app_update_service.dart` (`appVersion`) and `installer/AnimeWatcher.nsi`. Release tags use `v<version>`.
 - Windows release staging and the NSIS installer scripts live in the repository root (`installer/AnimeWatcher.nsi`, `installer/build-installer.ps1`).
-- Watch Party and accounts use the Supabase project in `lib/config/app_config.dart`; the SQL files and the `anilist-token` Edge Function live in the repository's `supabase/` folder.
+- Accounts and profile sync use the Supabase project configured in `lib/config/app_config.dart`.

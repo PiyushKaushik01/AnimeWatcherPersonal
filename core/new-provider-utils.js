@@ -72,12 +72,27 @@ const TITLE_STOP_WORDS = new Set([
   "final", "finale", "arc",
 ]);
 
+// nodejs-mobile's V8 build omits Unicode property escapes (\p{L}, \p{N}),
+// so parse them dynamically and fall back to broad Unicode ranges there.
+const NON_ALNUM_RE = (() => {
+  try {
+    return new RegExp("[^\\p{L}\\p{N}]+", "gu");
+  } catch {
+    return /[^0-9A-Za-z\u00C0-\u02AF\u0370-\u052F\u0590-\u06FF\u0900-\u097F\u0E00-\u0E7F\u1E00-\u1EFF\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]+/g;
+  }
+})();
+
+function stripNonAlnum(value) {
+  return String(value ?? "").replace(NON_ALNUM_RE, " ");
+}
+
 function titleText(value) {
-  return String(value ?? "")
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
+  return stripNonAlnum(
+    String(value ?? "")
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, ""),
+  )
     .trim();
 }
 
@@ -409,7 +424,7 @@ export function buildTitleSearchQueries(titles, limit = 24) {
     }
   }
   for (const title of uniqueTitles.slice(0, 4)) {
-    add(String(title).replace(/[^\p{L}\p{N}]+/gu, " "));
+    add(stripNonAlnum(title));
     for (const query of buildSearchQueries(String(title))) add(query);
     const segments = String(title).split(/[:\u2013\u2014|]/).map((part) => part.trim());
     for (const segment of segments) if (segment.length >= 4) add(segment);

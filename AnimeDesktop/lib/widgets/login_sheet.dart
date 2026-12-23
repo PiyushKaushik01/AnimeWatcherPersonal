@@ -336,8 +336,8 @@ class _LoginSheetState extends State<_LoginSheet> {
                                   ? 'AniList asks you to approve this app in '
                                         'your browser, then redirects you back '
                                         'here.'
-                                  : 'A profile is the name and picture a '
-                                        'watch party sees. Log in with the '
+                                  : 'A profile is the name and picture saved '
+                                        'with your account. Log in with the '
                                         'same username on another PC to get '
                                         'it back.',
                               style: TextStyle(
@@ -650,8 +650,7 @@ class _LoginSheetState extends State<_LoginSheet> {
                   const SizedBox(height: 18),
                   Text(
                     'Profiles are shared through the app, so signing in on '
-                    'another PC finds the same name and picture. Watch party '
-                    'messages delete themselves after 24 hours.',
+                    'another PC finds the same name and picture.',
                     style: TextStyle(
                       color: p.textMuted,
                       fontSize: 10.5,

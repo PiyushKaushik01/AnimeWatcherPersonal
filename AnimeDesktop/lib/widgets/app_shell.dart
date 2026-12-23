@@ -256,15 +256,6 @@ class _AppSidebarState extends State<AppSidebar> {
             expanded,
             palette,
           ),
-          _navItem(
-            context,
-            '/party',
-            'Watch party',
-            Icons.groups_outlined,
-            path == '/party' || path.startsWith('/party/'),
-            expanded,
-            palette,
-          ),
           const Spacer(),
           Divider(color: palette.border, height: 16),
           _action(

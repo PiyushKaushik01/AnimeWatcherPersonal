@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Streaming API, AniList, Supabase, cover art and the manga WebView. -->
+    <!-- Streaming API, AniList, accounts, cover art and the manga WebView. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- Lets the video player keep the CPU awake during long episodes. -->
@@ -15,7 +15,7 @@
         <!--
             usesCleartextTraffic keeps self-hosted streaming APIs (for example
             a desktop Anivexa server on the local network) and older http
-            stream sources playable. Trailers, AniList and Supabase use HTTPS.
+            stream sources playable. Trailers, AniList and accounts use HTTPS.
         -->
         <activity
             android:name=".MainActivity"
@@ -34,23 +34,9 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
-            <!-- Custom-scheme links are parsed by MainActivity and sent over
-                 the animewatcher/deeplinks channel, not by Flutter's built-in
-                 deep linking (which would treat party:// links as app routes). -->
-            <meta-data
-              android:name="flutter_deeplinking_enabled"
-              android:value="false"
-              />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-            <!-- Watch party invites: animewatcher://party/CODE -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="animewatcher" android:host="party"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
