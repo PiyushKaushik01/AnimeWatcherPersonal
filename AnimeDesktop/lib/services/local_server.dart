@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'android_node_runtime.dart';
 import 'streaming_service.dart';
 
 /// Lifecycle state of the local Node streaming server.
@@ -55,20 +56,25 @@ class LocalServerStatus {
       phase == LocalServerPhase.managed || phase == LocalServerPhase.starting;
 }
 
-/// Starts `node server.js` alongside the desktop app and stops only the
-/// instance this app launched.
+/// Starts the streaming server alongside the app and stops only the instance
+/// this app launched.
 ///
-/// The server is launched detached with the app's PID in
-/// `ANIVEXA_PARENT_PID`. The watchdog in `server.js` exits the server when that
-/// process disappears, so a crash or a Task Manager kill still releases the
-/// port. A manually started server is never killed: only a process recorded
-/// through [ensureRunning] is stopped.
+/// On Windows the server runs as a detached `node server.js` process with the
+/// app's PID in `ANIVEXA_PARENT_PID`; the watchdog in `server.js` exits the
+/// server when that process disappears, so a crash or a Task Manager kill still
+/// releases the port. A manually started server is never killed: only a
+/// process recorded through [ensureRunning] is stopped.
+///
+/// On Android the same `server.js` runs in-process through bundled
+/// nodejs-mobile `libnode.so`. The runtime and app share a process, so Android
+/// teardown ends the server with the app; it cannot leave an orphan behind.
 class LocalServerManager extends ChangeNotifier {
   LocalServerManager._();
 
   static final LocalServerManager instance = LocalServerManager._();
 
   Process? _managed;
+  bool _androidManaged = false;
   Future<LocalServerStatus>? _pending;
   LocalServerStatus _status = const LocalServerStatus(
     phase: LocalServerPhase.unknown,
@@ -166,33 +172,17 @@ class LocalServerManager extends ChangeNotifier {
     );
     if (await service.ping()) {
       final process = _managed;
+      final managed = process != null || _androidManaged;
       _set(
         LocalServerStatus(
-          phase: process == null
-              ? LocalServerPhase.running
-              : LocalServerPhase.managed,
+          phase: managed
+              ? LocalServerPhase.managed
+              : LocalServerPhase.running,
           baseUrl: clean,
           pid: process?.pid,
-          message: process == null
-              ? 'Streaming server is already running at $clean.'
-              : 'Streaming server started by this app at $clean.',
-        ),
-      );
-      return _status;
-    }
-
-    if (!Platform.isWindows) {
-      // Android has no Node runtime and no `server.js` to launch. Localhost is
-      // the phone itself, so a local API URL can only be reached when a
-      // desktop server is port-forwarded to it (for example via `adb reverse`).
-      _set(
-        LocalServerStatus(
-          phase: LocalServerPhase.failed,
-          baseUrl: clean,
-          message:
-              'No streaming server is answering at $clean. This device cannot '
-              'start the local Node server; use a hosted API URL in Settings → '
-              'Streaming server (or forward a desktop server with adb reverse).',
+          message: managed
+              ? 'Streaming server started by this app at $clean.'
+              : 'Streaming server is already running at $clean.',
         ),
       );
       return _status;
@@ -205,7 +195,27 @@ class LocalServerManager extends ChangeNotifier {
           baseUrl: clean,
           message:
               'No streaming server is running at $clean. '
-              'Auto-start is off; start it with "node server.js".',
+              'Auto-start is off; enable auto-start or start the server.',
+        ),
+      );
+      return _status;
+    }
+
+    if (Platform.isAndroid) {
+      return _startAndroid(service, clean);
+    }
+
+    if (!Platform.isWindows) {
+      // Local Node startup is implemented for Windows (bundled Node.js) and
+      // Android (bundled nodejs-mobile libnode.so).
+      _set(
+        LocalServerStatus(
+          phase: LocalServerPhase.failed,
+          baseUrl: clean,
+          message:
+              'No streaming server is answering at $clean. This platform cannot '
+              'start the local Node server; use a hosted API URL in Settings → '
+              'Streaming server.',
         ),
       );
       return _status;
@@ -266,7 +276,7 @@ class LocalServerManager extends ChangeNotifier {
     }
 
     _managed = process;
-    final healthy = await _waitUntilHealthy(service, process);
+    final healthy = await _waitUntilHealthy(service);
     if (healthy) {
       _set(
         LocalServerStatus(
@@ -302,13 +312,78 @@ class LocalServerManager extends ChangeNotifier {
     return _status;
   }
 
+  Future<LocalServerStatus> _startAndroid(
+    StreamingService service,
+    String clean,
+  ) async {
+    _set(
+      LocalServerStatus(
+        phase: LocalServerPhase.starting,
+        baseUrl: clean,
+        message: 'Starting the bundled Node server…',
+      ),
+    );
+
+    final uri = Uri.tryParse(clean);
+    final port = uri != null && uri.hasPort
+        ? uri.port
+        : (uri?.scheme == 'https' ? 443 : 80);
+    var basePath = uri?.path ?? '';
+    while (basePath.endsWith('/') && basePath.isNotEmpty) {
+      basePath = basePath.substring(0, basePath.length - 1);
+    }
+
+    final start = await AndroidNodeRuntime.start(
+      port: port,
+      basePath: basePath,
+    );
+    if (!start.ok) {
+      _set(
+        LocalServerStatus(
+          phase: LocalServerPhase.failed,
+          baseUrl: clean,
+          message:
+              start.error ??
+              'Could not start the bundled Node runtime on this phone.',
+        ),
+      );
+      return _status;
+    }
+
+    _androidManaged = true;
+    final healthy = await _waitUntilHealthy(service);
+    if (healthy) {
+      _set(
+        LocalServerStatus(
+          phase: LocalServerPhase.managed,
+          baseUrl: clean,
+          projectDir: start.serverDir,
+          message: 'Bundled Node server started at $clean.',
+        ),
+      );
+      return _status;
+    }
+
+    _androidManaged = false;
+    final tail = AndroidNodeRuntime.readLogTail(start.logPath);
+    _set(
+      LocalServerStatus(
+        phase: LocalServerPhase.failed,
+        baseUrl: clean,
+        projectDir: start.serverDir,
+        message:
+            'The bundled Node server did not answer at $clean within 12 '
+            'seconds.'
+            '${tail.isEmpty ? '' : '\n\nNode log:\n$tail'}',
+      ),
+    );
+    return _status;
+  }
+
   /// Detached processes expose no usable `exitCode` on Windows (reading it
   /// throws `Bad state: Process is detached`), so health checks are the only
   /// reliable signal that the server came up.
-  Future<bool> _waitUntilHealthy(
-    StreamingService service,
-    Process process,
-  ) async {
+  Future<bool> _waitUntilHealthy(StreamingService service) async {
     for (var attempt = 0; attempt < 30; attempt++) {
       await Future<void>.delayed(
         Duration(milliseconds: attempt == 0 ? 250 : 400),
@@ -318,9 +393,24 @@ class LocalServerManager extends ChangeNotifier {
     return false;
   }
 
-  /// Stops the server only when this app launched it. A server the user
-  /// started by hand is left running.
+  /// Stops the desktop server only when this app launched it. A server the
+  /// user started by hand is left running. On Android the server runs inside
+  /// this app process, so Android ends it together with the app.
   Future<void> stop() async {
+    if (Platform.isAndroid) {
+      _androidManaged = false;
+      if (_status.phase == LocalServerPhase.managed ||
+          _status.phase == LocalServerPhase.starting) {
+        _set(
+          LocalServerStatus(
+            phase: LocalServerPhase.stopped,
+            baseUrl: _status.baseUrl,
+            message: 'The streaming server stops when the app closes.',
+          ),
+        );
+      }
+      return;
+    }
     final process = _managed;
     _managed = null;
     if (process != null) {

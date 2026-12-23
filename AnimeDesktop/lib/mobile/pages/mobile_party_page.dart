@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -206,9 +205,9 @@ class _MobileWatchPartyPageState extends State<MobileWatchPartyPage> {
     }
     final code = watchPartyService.room;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('Watch party room created.'),
-        duration: const Duration(seconds: 3),
+      const SnackBar(
+        content: Text('Watch party room created.'),
+        duration: Duration(seconds: 3),
       ),
     );
     unawaited(_loadLobby());

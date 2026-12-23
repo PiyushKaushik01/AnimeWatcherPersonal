@@ -52,13 +52,6 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="animewatcher" android:host="party"/>
             </intent-filter>
-            <!-- AniList OAuth redirect: animewatcher://anilist-callback?code=… -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="animewatcher" android:host="anilist-callback"/>
-            </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

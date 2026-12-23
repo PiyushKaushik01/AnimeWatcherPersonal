@@ -21,12 +21,10 @@ class AppConfig {
   /// [anilistRedirect] as the redirect URL of that application.
   static const anilistClientId = '59258';
 
-  /// Loopback address AniList sends the browser back to.
+  /// Loopback address AniList sends the browser back to. Both desktop and
+  /// Android listen here, so the authorisation request, browser redirect and
+  /// token exchange all use the same registered redirect URL.
   static const anilistRedirect = 'http://127.0.0.1:43821/callback';
-
-  /// Custom scheme Android sends the browser back to. Register this redirect
-  /// URL on the AniList application in addition to the loopback address.
-  static const anilistMobileRedirect = 'animewatcher://anilist-callback';
 
   /// Edge Function that trades an AniList code for a token server-side.
   static const anilistTokenFunction = 'anilist-token';

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../services/app_update_service.dart';
 import '../services/connection_test.dart';
+import '../services/local_server.dart';
 import '../state/app_preferences.dart';
 import '../theme/app_theme.dart';
 
@@ -32,6 +33,8 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
   bool _updateChecked = false;
   bool _updateOk = true;
   bool _updateAvailable = false;
+  bool _installingUpdate = false;
+  double? _updateProgress;
   String? _updateMessage;
   AppRelease? _release;
 
@@ -130,7 +133,7 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
   }
 
   Future<void> _checkUpdates({bool silent = false}) async {
-    if (_updateBusy) return;
+    if (_updateBusy || _installingUpdate) return;
     setState(() {
       _updateBusy = true;
       if (!silent) _updateMessage = null;
@@ -174,6 +177,53 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
       setState(() {
         _updateOk = false;
         _updateMessage = 'Could not open a browser. Visit $url';
+      });
+    }
+  }
+
+  Future<void> _installUpdate() async {
+    final release = _release;
+    if (release == null || _installingUpdate) return;
+    setState(() {
+      _installingUpdate = true;
+      _updateOk = true;
+      _updateProgress = 0;
+      _updateMessage = 'Preparing update…';
+    });
+    try {
+      await appUpdateService.downloadAndInstallWindowsUpdate(
+        release,
+        onStatus: (status) {
+          if (!mounted) return;
+          setState(() => _updateMessage = status);
+        },
+        onProgress: (received, total) {
+          if (!mounted) return;
+          final megabytes = (received / (1024 * 1024)).toStringAsFixed(1);
+          setState(() {
+            _updateProgress = total > 0
+                ? (received / total).clamp(0.0, 1.0)
+                : null;
+            _updateMessage = total > 0
+                ? 'Downloading v${release.version} — $megabytes / '
+                      '${(total / (1024 * 1024)).toStringAsFixed(1)} MB'
+                : 'Downloading v${release.version} — $megabytes MB';
+          });
+        },
+      );
+      if (!mounted) return;
+      setState(() => _updateMessage = 'Restarting into the new version…');
+      await LocalServerManager.instance.stop();
+      // The elevated Setup installer closes any remaining app process,
+      // replaces the files and launches the new build when it finishes.
+      exit(0);
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _installingUpdate = false;
+        _updateProgress = null;
+        _updateOk = false;
+        _updateMessage = 'Update failed: $error';
       });
     }
   }
@@ -225,10 +275,10 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
                   keyboardType: TextInputType.url,
                   autocorrect: false,
                   style: TextStyle(color: p.text, fontSize: 13.5),
-                  decoration: InputDecoration(
+                  decoration: const InputDecoration(
                     labelText: 'Website URL',
                     hintText: 'https://comix.ws',
-                    prefixIcon: const Icon(Icons.link_rounded, size: 19),
+                    prefixIcon: Icon(Icons.link_rounded, size: 19),
                   ),
                   onSubmitted: (_) => _saveMangaUrl(),
                 ),
@@ -334,9 +384,9 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
               icon: Icons.system_update_alt_rounded,
               title: 'App updates',
               subtitle:
-                  'New builds are published as GitHub releases. Check here to '
-                  'see whether a newer version is available, then download it '
-                  'from the release page.',
+                  'New builds are published as GitHub releases. Install one '
+                  'here: the app closes, updates itself and restarts on the '
+                  'new version.',
               children: [
                 _StatusPanel(
                   palette: p,
@@ -358,6 +408,18 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
                       : Icons.check_circle_outline,
                   text: _updateMessage ?? 'Current version: v$appVersion',
                 ),
+                if (_installingUpdate) ...[
+                  const SizedBox(height: 12),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: _updateProgress,
+                      minHeight: 6,
+                      backgroundColor: p.surface3,
+                      color: p.accent,
+                    ),
+                  ),
+                ],
                 if (_release != null &&
                     _release!.notes.isNotEmpty &&
                     _updateAvailable) ...[
@@ -392,7 +454,9 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     FilledButton.icon(
-                      onPressed: _updateBusy ? null : () => _checkUpdates(),
+                      onPressed: _updateBusy || _installingUpdate
+                          ? null
+                          : () => _checkUpdates(),
                       icon: _updateBusy
                           ? const SizedBox(
                               width: 15,
@@ -406,19 +470,42 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
                     ),
                     if (_updateAvailable && _release != null)
                       OutlinedButton.icon(
-                        onPressed: () => _openUrl(
-                          _release!.downloadUrl ?? _release!.pageUrl,
-                        ),
-                        icon: const Icon(Icons.download_rounded, size: 18),
+                        onPressed: _installingUpdate
+                            ? null
+                            : _release!.canSelfUpdate
+                            ? _installUpdate
+                            : () => _openUrl(
+                                _release!.downloadUrl ?? _release!.pageUrl,
+                              ),
+                        icon: _installingUpdate
+                            ? const SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Icon(
+                                _release!.canSelfUpdate
+                                    ? Icons.system_update_alt_rounded
+                                    : Icons.download_rounded,
+                                size: 18,
+                              ),
                         label: Text(
-                          _release!.assetName == null
-                              ? 'Open download'
+                          _installingUpdate
+                              ? 'Updating…'
+                              : _release!.canSelfUpdate
+                              ? 'Install ${_release!.version}'
+                              : _release!.assetName == null
+                              ? 'Open release page'
                               : 'Download ${_release!.version}',
                         ),
                       ),
                     if (_release != null)
                       TextButton.icon(
-                        onPressed: () => _openUrl(_release!.pageUrl),
+                        onPressed: _installingUpdate
+                            ? null
+                            : () => _openUrl(_release!.pageUrl),
                         icon: const Icon(Icons.open_in_new_rounded, size: 16),
                         label: const Text('Release notes'),
                       ),

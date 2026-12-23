@@ -9,6 +9,8 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var initialLink: String? = null
     private var channel: MethodChannel? = null
+    private var nodeRuntime: NodeRuntime? = null
+    private var nodeChannel: MethodChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Cold start: keep the intent that launched the app so Dart can read
@@ -32,6 +34,23 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        val runtime = NodeRuntime(applicationContext)
+        nodeRuntime = runtime
+        val runtimeChannel =
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NODE_CHANNEL)
+        nodeChannel = runtimeChannel
+        runtimeChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> {
+                    val port = call.argument<Int>("port") ?: 4000
+                    val basePath = call.argument<String>("basePath") ?: ""
+                    runtime.start(port, basePath, result)
+                }
+                "status" -> result.success(runtime.status())
+                else -> result.notImplemented()
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -49,5 +68,6 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CHANNEL = "animewatcher/deeplinks"
+        private const val NODE_CHANNEL = "animewatcher/node"
     }
 }

@@ -85,14 +85,12 @@ Future<void> main() async {
 
   // Bring up the local Anivexa API in the background. A server that is already
   // listening (including one the user started by hand) is reused untouched.
-  // Android has no Node runtime and talks to a hosted API instead.
-  if (!MobileUi.isAndroid) {
-    unawaited(
-      LocalServerManager.instance.ensureRunning(
-        baseUrl: preferences.streamingApiBase,
-        autoStart: preferences.autoStartServer,
-        projectDir: preferences.serverProjectDir,
-      ),
-    );
-  }
+  // Android runs the same server through bundled nodejs-mobile libnode.so.
+  unawaited(
+    LocalServerManager.instance.ensureRunning(
+      baseUrl: preferences.streamingApiBase,
+      autoStart: preferences.autoStartServer,
+      projectDir: preferences.serverProjectDir,
+    ),
+  );
 }

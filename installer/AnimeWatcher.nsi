@@ -1,10 +1,10 @@
 ; AnimeWatcher Windows installer (NSIS 3)
 ;
 ; Build with installer\build-installer.ps1, or directly:
-;   makensis /DSTAGE_DIR=C:\path\to\dist\AnimeWatcher-0.3.1-win64 ^
-;            /DOUT_FILE=C:\path\to\dist\AnimeWatcher-0.3.1-Setup.exe ^
+;   makensis /DSTAGE_DIR=C:\path\to\dist\AnimeWatcher-1.0.0-win64 ^
+;            /DOUT_FILE=C:\path\to\dist\AnimeWatcher-1.0.0-Setup.exe ^
 ;            /DICON_FILE=C:\path\to\app_icon.ico ^
-;            /DAPP_VERSION=0.3.1 /DAPP_FILE_VERSION=0.3.1.0 installer\AnimeWatcher.nsi
+;            /DAPP_VERSION=1.0.0 /DAPP_FILE_VERSION=1.0.0.0 installer\AnimeWatcher.nsi
 ;
 ; Installs the full app + bundled streaming server, creates Desktop and
 ; Start Menu shortcuts, registers in Add or Remove Programs, and ships an
@@ -13,20 +13,24 @@
 ; Setup also checks for Node.js 20 or newer. If it is missing (or too old),
 ; Setup downloads the pinned Node.js LTS MSI from nodejs.org, verifies its
 ; SHA-256 hash and installs it silently before copying the app.
+;
+; Self-update: the app runs the downloaded Setup with `/S --updated`. In that
+; mode Setup closes the running app, replaces the files and launches the new
+; version again after a successful install.
 
 Unicode True
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.3.1"
+  !define APP_VERSION "1.0.0"
 !endif
 !ifndef APP_FILE_VERSION
-  !define APP_FILE_VERSION "0.3.1.0"
+  !define APP_FILE_VERSION "1.0.0.0"
 !endif
 !ifndef STAGE_DIR
-  !define STAGE_DIR "..\dist\AnimeWatcher-0.3.1-win64"
+  !define STAGE_DIR "..\dist\AnimeWatcher-1.0.0-win64"
 !endif
 !ifndef OUT_FILE
-  !define OUT_FILE "..\dist\AnimeWatcher-0.3.1-Setup.exe"
+  !define OUT_FILE "..\dist\AnimeWatcher-1.0.0-Setup.exe"
 !endif
 !ifndef ICON_FILE
   !define ICON_FILE "..\AnimeDesktop\windows\runner\resources\app_icon.ico"
@@ -68,10 +72,12 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "${APP_PUBLISHER}"
 !include "WordFunc.nsh"
 !include "StrFunc.nsh"
 ${StrTrimNewLines}
+${StrStr}
 
 Var NodeDir
 Var NodeFound
 Var NodeVersionOk
+Var IsUpdate
 
 !define MUI_ABORTWARNING
 !define MUI_ICON "${ICON_FILE}"
@@ -108,6 +114,26 @@ Function .onInit
     Abort
   ${EndIf}
 
+  ; Self-update mode: the app launched Setup with `/S --updated`. Stop the
+  ; running app (and let its server watchdog exit) before files are replaced.
+  StrCpy $IsUpdate "0"
+  ${GetParameters} $R0
+  ${StrStr} $R1 $R0 "--updated"
+  ${If} $R1 != ""
+    StrCpy $IsUpdate "1"
+  ${EndIf}
+  ${If} $IsUpdate == "1"
+    DetailPrint "Closing the running ${APP_NAME}..."
+    nsExec::ExecToStack 'taskkill.exe /IM ${APP_EXE}'
+    Pop $0
+    Pop $1
+    Sleep 1200
+    nsExec::ExecToStack 'taskkill.exe /F /IM ${APP_EXE}'
+    Pop $0
+    Pop $1
+    Sleep 500
+  ${EndIf}
+
   ; Check Node.js as soon as Setup opens and tell the user what will happen.
   Call CheckNode
   ${IfNot} ${Silent}
@@ -118,6 +144,14 @@ Function .onInit
         MessageBox MB_OK|MB_ICONINFORMATION "Node.js 20 or newer was not found on this PC.$\r$\n$\r$\nSetup will download and install Node.js ${NODE_VERSION} automatically when you click Install."
       ${EndIf}
     ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+Function .onInstSuccess
+  ; A self-update restarts the app on the version that was just installed.
+  ${If} $IsUpdate == "1"
+    DetailPrint "Launching ${APP_NAME}..."
+    Exec '"$INSTDIR\${APP_EXE}" --updated'
   ${EndIf}
 FunctionEnd
 

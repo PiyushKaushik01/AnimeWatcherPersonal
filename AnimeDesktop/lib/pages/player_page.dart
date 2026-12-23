@@ -342,10 +342,9 @@ class _PlayerPageState extends State<PlayerPage> {
     _storeLoaded = true;
     final prefs = context.read<AppPreferences>();
     // A player can be the first screen after a cold launch; make sure the
-    // local API is up before asking it for episodes. Android has no Node
-    // runtime, so it only ever talks to the configured API URL.
-    if (!MobileUi.isAndroid &&
-        LocalServerManager.isLocalBase(prefs.streamingApiBase)) {
+    // local API is up before asking it for episodes. Both Windows and Android
+    // can start the bundled streaming server; external API URLs are left alone.
+    if (LocalServerManager.isLocalBase(prefs.streamingApiBase)) {
       await LocalServerManager.instance.ensureRunning(
         baseUrl: prefs.streamingApiBase,
         autoStart: prefs.autoStartServer,

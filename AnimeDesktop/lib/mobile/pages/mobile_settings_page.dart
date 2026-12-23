@@ -181,7 +181,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
       if (!silent) _updateMessage = null;
     });
     try {
-      final release = await appUpdateService.fetchLatest();
+      final release = await appUpdateService.fetchLatest(android: true);
       if (!mounted) return;
       final available =
           release != null && AppUpdateService.isNewer(release.version);
@@ -470,9 +470,9 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                     icon: Icons.dns_rounded,
                     title: 'Streaming API',
                     subtitle: MobileUi.isAndroid
-                        ? 'On Android the player must reach a hosted HTTPS '
-                              'Anivexa server. localhost points at the phone '
-                              'itself, so enter your server URL below.'
+                        ? 'AnimeWatcher runs its local Node streaming server '
+                              'on this phone. Keep localhost for on-device '
+                              'playback, or enter another server URL below.'
                         : 'The player reads episodes and streams from this '
                               'Anivexa API address.',
                     children: [
@@ -712,7 +712,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                             icon: const Icon(Icons.download_rounded, size: 18),
                             label: Text(
                               _release!.assetName == null
-                                  ? 'Open download'
+                                  ? 'Open release page'
                                   : 'Download ${_release!.version}',
                             ),
                             style: OutlinedButton.styleFrom(

@@ -873,14 +873,12 @@ class _SquareButton extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onTap,
-    this.color,
   });
 
   final AnimePalette palette;
   final IconData icon;
   final String tooltip;
   final VoidCallback? onTap;
-  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -888,7 +886,7 @@ class _SquareButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: color ?? palette.surface2,
+        color: palette.surface2,
         borderRadius: BorderRadius.circular(9),
         child: InkWell(
           onTap: onTap,

@@ -8,7 +8,6 @@ import 'package:provider/provider.dart';
 import '../router/app_router.dart';
 import '../mobile/mobile_preview.dart';
 import '../mobile/mobile_ui.dart';
-import '../services/anilist_auth.dart';
 import '../services/local_server.dart';
 import '../services/watch_party_service.dart';
 import '../state/app_preferences.dart';
@@ -90,16 +89,11 @@ class _AnimeAppState extends State<AnimeApp> {
   /// linking, which would try to interpret `animewatcher://party/CODE` as an
   /// in-app path.
   ///
-  /// * `animewatcher://party/CODE` (and `…/party/room/CODE`) joins a room.
-  /// * `animewatcher://anilist-callback?code=…` finishes AniList sign-in.
+  /// `animewatcher://party/CODE` (and `…/party/room/CODE`) joins a room.
   void _handleDeepLink(String raw) {
     final uri = Uri.tryParse(raw.trim());
     if (uri == null || uri.scheme.toLowerCase() != 'animewatcher') return;
     final host = uri.host.toLowerCase();
-    if (host == 'anilist-callback') {
-      aniListAuthService.handleMobileCallback(uri);
-      return;
-    }
     if (host != 'party') return;
     final segments = uri.pathSegments
         .map((segment) => segment.trim())
