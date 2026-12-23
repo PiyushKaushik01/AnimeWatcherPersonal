@@ -9,8 +9,10 @@ import '../services/anilist_service.dart';
 import '../state/app_preferences.dart';
 import '../state/navigation_state.dart';
 import '../state/user_library.dart';
+import '../theme/app_scroll.dart';
 import '../theme/app_theme.dart';
 import '../widgets/anime_card.dart';
+import '../widgets/app_motion.dart';
 import '../widgets/app_select.dart';
 import '../widgets/hero_fade.dart';
 import '../widgets/list_entry_editor.dart';
@@ -61,27 +63,34 @@ class _AnimeDetailsPageState extends State<AnimeDetailsPage> {
     return FutureBuilder<AnimeDetails>(
       future: _future,
       builder: (context, snapshot) {
+        final Widget child;
+        String stateKey;
         if (snapshot.hasData) {
-          return _DetailsBody(
-            key: ValueKey(snapshot.data!.media.id),
+          stateKey = 'details-${snapshot.data!.media.id}';
+          child = _DetailsBody(
+            key: ValueKey(stateKey),
             details: snapshot.data!,
           );
-        }
-        if (snapshot.hasError) {
-          return _DetailsMessage(
+        } else if (snapshot.hasError) {
+          stateKey = 'error';
+          child = _DetailsMessage(
+            key: const ValueKey('details-error'),
             title: 'Could not load this anime',
             text: snapshot.error.toString(),
             onRetry: _reload,
           );
+        } else {
+          stateKey = 'loading';
+          child = const _DetailsSkeleton(key: ValueKey('details-loading'));
         }
-        return const _DetailsSkeleton();
+        return AppFadeSwitcher(child: KeyedSubtree(key: ValueKey(stateKey), child: child));
       },
     );
   }
 }
 
 class _DetailsSkeleton extends StatelessWidget {
-  const _DetailsSkeleton();
+  const _DetailsSkeleton({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -104,44 +113,48 @@ class _DetailsSkeleton extends StatelessWidget {
           ),
         ),
         Align(
-          alignment: Alignment.bottomLeft,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(53, 0, 53, 46),
+          alignment: Alignment.bottomCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1720),
             child: SizedBox(
-              height: heroHeight,
-              child: Align(
-                alignment: Alignment.bottomLeft,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    _Shimmer(
-                      width: (MediaQuery.sizeOf(context).width * 0.145).clamp(
-                        150.0,
-                        218.0,
-                      ),
-                      height:
-                          (MediaQuery.sizeOf(context).width * 0.145).clamp(
-                            150.0,
-                            218.0,
-                          ) *
-                          1.5,
-                      radius: 16,
+              width: double.infinity,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(53, 0, 53, 46),
+                child: SizedBox(
+                  height: heroHeight,
+                  child: Align(
+                    alignment: Alignment.bottomLeft,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        ShimmerBox(
+                          width: (MediaQuery.sizeOf(context).width * 0.145)
+                              .clamp(150.0, 218.0),
+                          height:
+                              (MediaQuery.sizeOf(context).width * 0.145).clamp(
+                                    150.0,
+                                    218.0,
+                                  ) *
+                                  1.5,
+                          radius: 16,
+                        ),
+                        const SizedBox(width: 42),
+                        const Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ShimmerBox(width: 210, height: 13),
+                              SizedBox(height: 18),
+                              ShimmerBox(width: 460, height: 46),
+                              SizedBox(height: 18),
+                              ShimmerBox(width: 320, height: 13),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 42),
-                    const Expanded(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _Shimmer(width: 210, height: 13),
-                          SizedBox(height: 18),
-                          _Shimmer(width: 460, height: 46),
-                          SizedBox(height: 18),
-                          _Shimmer(width: 320, height: 13),
-                        ],
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -157,6 +170,7 @@ class _DetailsMessage extends StatelessWidget {
     required this.title,
     required this.text,
     this.onRetry,
+    super.key,
   });
 
   final String title;
@@ -241,7 +255,7 @@ class _DetailsBodyState extends State<_DetailsBody> {
 
   /// A fresh controller per title keeps PageStorage from restoring the scroll
   /// offset of a previously opened detail page.
-  final ScrollController _scroll = ScrollController();
+  final ScrollController _scroll = SmoothScrollController();
 
   @override
   void dispose() {
@@ -314,12 +328,26 @@ class _DetailsBodyState extends State<_DetailsBody> {
                   onStep: _stepProgress,
                 ),
                 // The top bar floats over the artwork instead of stacking above
-                // it, so the hero starts at the very top edge with no band.
+                // it, so the hero starts at the very top edge with no band. It
+                // shares the body's centred 1720 column, keeping the back
+                // button on the same left edge as the poster and synopsis.
                 Positioned(
                   top: 16,
-                  left: 53,
-                  right: 53,
-                  child: _ViewTopBar(palette: palette),
+                  left: 0,
+                  right: 0,
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1720),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 53),
+                          child: _ViewTopBar(palette: palette),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -370,7 +398,7 @@ class _ViewTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(53, 18, 53, 18),
+    padding: const EdgeInsets.symmetric(vertical: 18),
     child: Row(
       children: [
         _BackButton(palette: palette),
@@ -604,24 +632,37 @@ class _DetailsHero extends StatelessWidget {
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(53, 0, 53, 46),
-            child: Align(
-              alignment: Alignment.bottomLeft,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  _Poster(media: media, width: posterWidth, palette: palette),
-                  SizedBox(width: gap),
-                  Expanded(
-                    child: _HeroInfo(
-                      media: media,
-                      showLive: showLive,
-                      onEditList: onEditList,
-                      onStep: onStep,
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1720),
+              child: SizedBox(
+                width: double.infinity,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(53, 0, 53, 46),
+                  child: Align(
+                    alignment: Alignment.bottomLeft,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        _Poster(
+                          media: media,
+                          width: posterWidth,
+                          palette: palette,
+                        ),
+                        SizedBox(width: gap),
+                        Expanded(
+                          child: _HeroInfo(
+                            media: media,
+                            showLive: showLive,
+                            onEditList: onEditList,
+                            onStep: onStep,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -1279,7 +1320,7 @@ class _AnimeRow extends StatefulWidget {
 }
 
 class _AnimeRowState extends State<_AnimeRow> {
-  final _scroll = ScrollController();
+  final _scroll = SmoothScrollController();
 
   @override
   void dispose() {
@@ -1367,30 +1408,6 @@ class _CarouselButton extends StatelessWidget {
   );
 }
 
-class _Shimmer extends StatelessWidget {
-  const _Shimmer({required this.width, required this.height, this.radius = 7});
-
-  final double width;
-  final double height;
-  final double radius;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.animePalette;
-    return Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [palette.surface2, palette.surface3, palette.surface2],
-          stops: const [0.2, 0.5, 0.8],
-        ),
-        borderRadius: BorderRadius.circular(radius),
-      ),
-    );
-  }
-}
-
 /* =========================================================
    MY LIST
 ========================================================= */
@@ -1465,7 +1482,7 @@ class MyListPage extends StatefulWidget {
 
 class _MyListPageState extends State<MyListPage> {
   final _search = TextEditingController();
-  final _scroll = ScrollController();
+  final _scroll = SmoothScrollController();
   Timer? _debounce;
 
   int _tabIndex = 0;
@@ -2434,17 +2451,9 @@ class _SkeletonPoster extends StatelessWidget {
   final AnimePalette palette;
 
   @override
-  Widget build(BuildContext context) => AspectRatio(
+  Widget build(BuildContext context) => const AspectRatio(
     aspectRatio: 2 / 3,
-    child: Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [palette.surface2, palette.surface3, palette.surface2],
-          stops: const [0.2, 0.5, 0.8],
-        ),
-        borderRadius: BorderRadius.circular(14),
-      ),
-    ),
+    child: ShimmerBox(radius: 14),
   );
 }
 
@@ -2741,12 +2750,14 @@ class HistoryPage extends StatefulWidget {
 }
 
 class _HistoryPageState extends State<HistoryPage> {
+  final SmoothScrollController _scroll = SmoothScrollController();
   Timer? _armTimer;
   bool _armed = false;
 
   @override
   void dispose() {
     _armTimer?.cancel();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -2771,6 +2782,7 @@ class _HistoryPageState extends State<HistoryPage> {
     final items = prefs.history;
 
     return CustomScrollView(
+      controller: _scroll,
       slivers: [
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(53, 48, 53, 0),

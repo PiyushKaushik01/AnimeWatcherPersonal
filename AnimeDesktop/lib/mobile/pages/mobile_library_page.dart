@@ -9,6 +9,7 @@ import '../../services/anilist_service.dart';
 import '../../state/app_preferences.dart';
 import '../../state/user_library.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_motion.dart';
 import '../../widgets/list_entry_editor.dart';
 import '../mobile_ui.dart';
 import '../widgets/mobile_common.dart';
@@ -1091,35 +1092,18 @@ class _SkeletonCard extends StatelessWidget {
   final AnimePalette palette;
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => const Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Expanded(
-        child: Container(
-          decoration: BoxDecoration(
-            color: palette.surface1,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: palette.border),
-          ),
-        ),
+        child: ShimmerBox(radius: 12),
       ),
-      const SizedBox(height: 8),
-      Container(
-        height: 12,
-        width: double.infinity,
-        decoration: BoxDecoration(
-          color: palette.surface1,
-          borderRadius: BorderRadius.circular(6),
-        ),
-      ),
-      const SizedBox(height: 6),
-      Container(
-        height: 10,
-        width: 70,
-        decoration: BoxDecoration(
-          color: palette.surface1,
-          borderRadius: BorderRadius.circular(6),
-        ),
+      SizedBox(height: 8),
+      ShimmerBox(height: 12, radius: 6),
+      SizedBox(height: 6),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: ShimmerBox(width: 70, height: 10, radius: 6),
       ),
     ],
   );

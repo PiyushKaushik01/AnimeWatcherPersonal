@@ -7,8 +7,10 @@ import 'package:provider/provider.dart';
 import '../models/anime_media.dart';
 import '../services/anilist_service.dart';
 import '../state/user_library.dart';
+import '../theme/app_scroll.dart';
 import '../theme/app_theme.dart';
 import '../widgets/anime_card.dart';
+import '../widgets/app_motion.dart';
 import '../widgets/hero_fade.dart';
 import '../widgets/list_entry_editor.dart';
 import '../widgets/media_metadata.dart';
@@ -23,6 +25,13 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   late Future<HomeCatalogue> _catalogue = aniListService.fetchHome();
+  final SmoothScrollController _scroll = SmoothScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   void _load() => setState(() {
     _catalogue = aniListService.fetchHome();
@@ -57,15 +66,24 @@ class _HomePageState extends State<HomePage> {
           children: [
             Positioned.fill(
               child: SingleChildScrollView(
+                controller: _scroll,
                 padding: const EdgeInsets.only(bottom: 50),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     SizedBox(
                       height: _heroHeight(context),
-                      child: heroItems.isEmpty
-                          ? _HeroLoading(palette: palette)
-                          : _HeroCarousel(items: heroItems),
+                      child: AppFadeSwitcher(
+                        child: heroItems.isEmpty
+                            ? _HeroLoading(
+                                key: const ValueKey('home-hero-loading'),
+                                palette: palette,
+                              )
+                            : _HeroCarousel(
+                                key: const ValueKey('home-hero'),
+                                items: heroItems,
+                              ),
+                      ),
                     ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(53, 26, 53, 0),
@@ -77,29 +95,39 @@ class _HomePageState extends State<HomePage> {
                               message: snapshot.error.toString(),
                               onRetry: _load,
                             )
-                          else if (snapshot.connectionState !=
-                              ConnectionState.done)
-                            const _SectionLoading()
-                          else ...[
-                            if (continueWatching.isNotEmpty)
-                              _MediaSection(
-                                title: 'Continue watching',
-                                media: continueWatching,
-                                continueWatching: true,
-                              ),
-                            _MediaSection(
-                              title: 'Trending now',
-                              media: home!.trending,
+                          else
+                            AppFadeSwitcher(
+                              child: snapshot.connectionState !=
+                                      ConnectionState.done
+                                  ? const _SectionLoading(
+                                      key: ValueKey('home-sections-loading'),
+                                    )
+                                  : Column(
+                                      key: const ValueKey('home-sections'),
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        if (continueWatching.isNotEmpty)
+                                          _MediaSection(
+                                            title: 'Continue watching',
+                                            media: continueWatching,
+                                            continueWatching: true,
+                                          ),
+                                        _MediaSection(
+                                          title: 'Trending now',
+                                          media: home!.trending,
+                                        ),
+                                        _MediaSection(
+                                          title: 'Popular anime',
+                                          media: home.popular,
+                                        ),
+                                        _MediaSection(
+                                          title: 'This season',
+                                          media: home.seasonal,
+                                        ),
+                                      ],
+                                    ),
                             ),
-                            _MediaSection(
-                              title: 'Popular anime',
-                              media: home.popular,
-                            ),
-                            _MediaSection(
-                              title: 'This season',
-                              media: home.seasonal,
-                            ),
-                          ],
                         ],
                       ),
                     ),
@@ -125,7 +153,7 @@ class _HomePageState extends State<HomePage> {
 /// Owns the auto-advance timer so rotating the hero never rebuilds the
 /// carousels below it.
 class _HeroCarousel extends StatefulWidget {
-  const _HeroCarousel({required this.items});
+  const _HeroCarousel({required this.items, super.key});
 
   final List<AnimeMedia> items;
 
@@ -444,7 +472,7 @@ class _HeroListButtonState extends State<_HeroListButton> {
 }
 
 class _HeroLoading extends StatelessWidget {
-  const _HeroLoading({required this.palette});
+  const _HeroLoading({required this.palette, super.key});
   final AnimePalette palette;
 
   @override
@@ -463,8 +491,31 @@ class _HeroLoading extends StatelessWidget {
           ),
         ),
       ),
-      Center(
-        child: CircularProgressIndicator(strokeWidth: 2, color: palette.accent),
+      const Positioned(
+        left: 53,
+        right: 53,
+        bottom: 46,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ShimmerBox(width: 124, height: 12, radius: 6),
+            SizedBox(height: 16),
+            ShimmerBox(width: 380, height: 48, radius: 12),
+            SizedBox(height: 16),
+            ShimmerBox(width: 270, height: 13, radius: 6),
+            SizedBox(height: 8),
+            ShimmerBox(width: 210, height: 13, radius: 6),
+            SizedBox(height: 24),
+            Row(
+              children: [
+                ShimmerBox(width: 142, height: 46, radius: 10),
+                SizedBox(width: 12),
+                ShimmerBox(width: 126, height: 46, radius: 10),
+              ],
+            ),
+          ],
+        ),
       ),
     ],
   );
@@ -485,7 +536,7 @@ class _MediaSection extends StatefulWidget {
 }
 
 class _MediaSectionState extends State<_MediaSection> {
-  final ScrollController _scroll = ScrollController();
+  final SmoothScrollController _scroll = SmoothScrollController();
 
   @override
   void dispose() {
@@ -648,16 +699,34 @@ class _SearchShortcut extends StatelessWidget {
 }
 
 class _SectionLoading extends StatelessWidget {
-  const _SectionLoading();
+  const _SectionLoading({super.key});
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(38),
-    child: Center(
-      child: CircularProgressIndicator(
-        strokeWidth: 2,
-        color: context.animePalette.accent,
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const ShimmerBox(width: 196, height: 22, radius: 7),
+      const SizedBox(height: 18),
+      SizedBox(
+        height: 264,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: 5,
+          separatorBuilder: (_, _) => const SizedBox(width: 18),
+          itemBuilder: (_, _) => const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ShimmerBox(width: 180, height: 214, radius: 14),
+              SizedBox(height: 11),
+              ShimmerBox(width: 132, height: 12, radius: 6),
+              SizedBox(height: 7),
+              ShimmerBox(width: 78, height: 10, radius: 6),
+            ],
+          ),
+        ),
       ),
-    ),
+    ],
   );
 }
 

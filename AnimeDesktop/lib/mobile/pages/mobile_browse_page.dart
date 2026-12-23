@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/anime_media.dart';
 import '../../services/anilist_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_motion.dart';
 import '../mobile_ui.dart';
 import '../widgets/mobile_common.dart';
 import '../../pages/browse_page.dart' show BrowseFilters;
@@ -632,33 +633,16 @@ class _BrowseSkeleton extends StatelessWidget {
   final AnimePalette p;
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [p.surface2, p.surface3, p.surface2],
-                stops: const [0.2, 0.5, 0.8],
-              ),
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-        ),
-        const SizedBox(height: 9),
-        Container(
-          height: 11,
-          width: 96,
-          decoration: BoxDecoration(
-            color: p.surface2,
-            borderRadius: BorderRadius.circular(6),
-          ),
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => const Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(
+        child: SizedBox.expand(child: ShimmerBox(radius: 12)),
+      ),
+      SizedBox(height: 9),
+      ShimmerBox(width: 96, height: 11, radius: 6),
+    ],
+  );
 }
 
 class _BrowseSheetResult {

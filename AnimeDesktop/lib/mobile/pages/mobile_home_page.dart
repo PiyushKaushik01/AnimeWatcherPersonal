@@ -9,6 +9,7 @@ import '../../services/anilist_service.dart';
 import '../../services/profile_store.dart';
 import '../../state/user_library.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_motion.dart';
 import '../../widgets/list_entry_editor.dart';
 import '../../widgets/profile_avatar.dart';
 import '../mobile_ui.dart';
@@ -863,17 +864,8 @@ class _Skeleton extends StatelessWidget {
   final double radius;
 
   @override
-  Widget build(BuildContext context) {
-    final p = context.animePalette;
-    return Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(colors: [p.surface2, p.surface3, p.surface2]),
-        borderRadius: BorderRadius.circular(radius),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      ShimmerBox(width: width, height: height, radius: radius);
 }
 
 class _HomeLoadError extends StatelessWidget {

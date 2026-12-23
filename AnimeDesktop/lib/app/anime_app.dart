@@ -12,6 +12,7 @@ import '../services/local_server.dart';
 import '../state/app_preferences.dart';
 import '../state/navigation_state.dart';
 import '../state/user_library.dart';
+import '../theme/app_scroll.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/quick_search.dart';
@@ -114,6 +115,7 @@ class _AnimeAppState extends State<AnimeApp> {
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,
           themeMode: preferences.themeMode,
+          scrollBehavior: const AppScrollBehavior(),
           routerConfig: _router,
           builder: (context, child) {
             final content = child ?? const SizedBox.shrink();

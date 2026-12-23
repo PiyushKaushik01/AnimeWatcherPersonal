@@ -21,6 +21,8 @@ import '../services/streaming_service.dart';
 import '../services/window_fullscreen.dart';
 import '../state/app_preferences.dart';
 import '../state/fullscreen_state.dart';
+import '../state/user_library.dart';
+import '../theme/app_scroll.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_select.dart';
 
@@ -67,9 +69,16 @@ class _PlayerPageState extends State<PlayerPage> {
   Map<int, EpisodePreview> _episodePreviews = const {};
   bool _episodePreviewsRequested = false;
   int _episode = 1;
-  int _mobileEpisodeGroupStart = 1;
+  int _episodeGroupStart = 1;
   final ScrollController _mobileEpisodeScroll = ScrollController();
+  final SmoothScrollController _sidebarEpisodeScroll = SmoothScrollController();
+  final SmoothScrollController _drawerEpisodeScroll = SmoothScrollController();
   final Map<int, GlobalKey> _mobileGroupKeys = {};
+  final Map<int, GlobalKey> _sidebarGroupKeys = {};
+  final Map<int, GlobalKey> _drawerGroupKeys = {};
+  final GlobalKey _sidebarPlayingKey = GlobalKey();
+  final GlobalKey _drawerPlayingKey = GlobalKey();
+  int? _completionSyncedEpisode;
   int? _malId;
   List<StreamSource> _sources = const [];
   StreamSource? _source;
@@ -156,7 +165,7 @@ class _PlayerPageState extends State<PlayerPage> {
     super.initState();
     _mediaId = int.tryParse(widget.mediaId) ?? 0;
     _episode = widget.startEpisode ?? 1;
-    _mobileEpisodeGroupStart = _episodeGroupStartFor(_episode);
+    _episodeGroupStart = _episodeGroupStartFor(_episode);
     _player = Player();
     _controller = VideoController(_player);
     _api = StreamingService();
@@ -207,6 +216,11 @@ class _PlayerPageState extends State<PlayerPage> {
       _player.stream.completed.listen((value) {
         if (_disposed || !value) return;
         _saveProgress(force: true);
+        final completedEpisode = _episode;
+        if (_completionSyncedEpisode != completedEpisode) {
+          _completionSyncedEpisode = completedEpisode;
+          unawaited(_syncCompletedEpisodeToList(completedEpisode));
+        }
         final next = _nextEpisode;
         if (_autoNext && next > 0 && !_nextCancelled) {
           _playEpisode(next);
@@ -335,7 +349,7 @@ class _PlayerPageState extends State<PlayerPage> {
     }
     if (mounted) {
       setState(() {});
-      _syncMobileEpisodeGroup();
+      _syncEpisodeGroup();
     }
   }
 
@@ -354,15 +368,17 @@ class _PlayerPageState extends State<PlayerPage> {
   }) async {
     if (_disposed || _mediaId <= 0) return;
     _saveProgress(force: true);
+    _completionSyncedEpisode = null;
     final token = ++_loadToken;
     final targetEpisode = math.max(1, episode);
-    final groupChanged =
-        _mobile &&
-        !_episodeGroupContains(_mobileEpisodeGroupStart, targetEpisode);
+    final groupChanged = !_episodeGroupContains(
+      _episodeGroupStart,
+      targetEpisode,
+    );
     setState(() {
       _episode = targetEpisode;
       if (groupChanged) {
-        _mobileEpisodeGroupStart = _episodeGroupStartFor(targetEpisode);
+        _episodeGroupStart = _episodeGroupStartFor(targetEpisode);
       }
       _loadingStream = true;
       _loadingNote = null;
@@ -386,10 +402,9 @@ class _PlayerPageState extends State<PlayerPage> {
     _position.value = Duration.zero;
     _buffered.value = Duration.zero;
     _wakeControls();
-    if (_mobile) {
-      _revealPlayingEpisode();
-      if (groupChanged) _ensureActiveGroupChipVisible();
-    }
+    _revealPlayingEpisode();
+    _revealDesktopEpisode();
+    if (groupChanged) _revealActiveGroupChip();
 
     final initialProvider = _provider;
     final initialAudio = _audio;
@@ -1196,6 +1211,7 @@ class _PlayerPageState extends State<PlayerPage> {
     setState(() => _theatre = !_theatre);
     _store.theatre = _theatre;
     unawaited(_store.save());
+    if (!_theatre) _revealDesktopEpisode();
   }
 
   Future<void> _setAndroidFullscreen(bool fullscreen) async {
@@ -1312,7 +1328,7 @@ class _PlayerPageState extends State<PlayerPage> {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.keyE) {
-      if (isDown) setState(() => _drawerOpen = !_drawerOpen);
+      if (isDown) _setDrawerOpen(!_drawerOpen);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.keyN) {
@@ -1340,7 +1356,7 @@ class _PlayerPageState extends State<PlayerPage> {
         if (_fullscreen) {
           _toggleFullscreen();
         } else if (_drawerOpen) {
-          setState(() => _drawerOpen = false);
+          _setDrawerOpen(false);
         } else if (_theatre) {
           _toggleTheatre();
         }
@@ -1353,6 +1369,8 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void dispose() {
     _mobileEpisodeScroll.dispose();
+    _sidebarEpisodeScroll.dispose();
+    _drawerEpisodeScroll.dispose();
     _disposed = true;
     if (_fullscreen) {
       _fullscreen = false;
@@ -1422,7 +1440,7 @@ class _PlayerPageState extends State<PlayerPage> {
         if (_fullscreen) {
           _toggleFullscreen();
         } else if (_drawerOpen) {
-          setState(() => _drawerOpen = false);
+          _setDrawerOpen(false);
         }
       },
       child: Scaffold(
@@ -1465,8 +1483,9 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Widget _buildEpisodeSidebar(AnimePalette palette) {
-    final episodes = [..._episodes]
-      ..sort((first, second) => first.number.compareTo(second.number));
+    final episodes = _sortedEpisodes();
+    final grouped = episodes.length > 100;
+    final visible = _groupedEpisodes(episodes);
     return Container(
       height: MediaQuery.sizeOf(context).height - 44,
       decoration: BoxDecoration(
@@ -1508,6 +1527,17 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
           ),
           Divider(height: 1, color: palette.border),
+          if (grouped)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: _buildEpisodeGroupChips(
+                palette,
+                episodes.length,
+                keys: _sidebarGroupKeys,
+                onSelect: _selectSidebarEpisodeGroup,
+                padding: const EdgeInsets.only(top: 10, bottom: 4),
+              ),
+            ),
           Expanded(
             child: episodes.isEmpty
                 ? Center(
@@ -1517,14 +1547,15 @@ class _PlayerPageState extends State<PlayerPage> {
                     ),
                   )
                 : ListView.separated(
+                    controller: _sidebarEpisodeScroll,
                     padding: const EdgeInsets.all(10),
-                    itemCount: episodes.length,
+                    itemCount: visible.length,
                     separatorBuilder: (_, _) => Divider(
                       height: 1,
                       color: palette.border.withValues(alpha: 0.6),
                     ),
                     itemBuilder: (context, index) {
-                      final episode = episodes[index];
+                      final episode = visible[index];
                       final active = episode.number == _episode;
                       final preview = _episodePreviews[episode.number];
                       final still = preview?.thumbnail ?? '';
@@ -1535,6 +1566,7 @@ class _PlayerPageState extends State<PlayerPage> {
                       );
                       final poster = _media?.coverImage ?? '';
                       return Material(
+                        key: active ? _sidebarPlayingKey : null,
                         color: active
                             ? palette.accent.withValues(alpha: 0.11)
                             : Colors.transparent,
@@ -1553,80 +1585,84 @@ class _PlayerPageState extends State<PlayerPage> {
                               horizontal: 8,
                               vertical: 8,
                             ),
-                            child: Row(
-                              children: [
-                                _episodeThumb(
-                                  palette,
-                                  cover: still.isNotEmpty ? still : poster,
-                                  fallbackCover: poster,
-                                  number: episode.number,
-                                  width: 106,
-                                  height: 60,
-                                  radius: 7,
-                                  fade: false,
-                                  centered: still.isNotEmpty,
-                                ),
-                                const SizedBox(width: 11),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        'Episode ${episode.number}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: active
-                                              ? palette.accent
-                                              : palette.text,
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      if (title.isNotEmpty) ...[
-                                        const SizedBox(height: 3),
+                            child: SizedBox(
+                              height: 60,
+                              child: Row(
+                                children: [
+                                  _episodeThumb(
+                                    palette,
+                                    cover: still.isNotEmpty ? still : poster,
+                                    fallbackCover: poster,
+                                    number: episode.number,
+                                    width: 106,
+                                    height: 60,
+                                    radius: 7,
+                                    fade: false,
+                                    centered: still.isNotEmpty,
+                                  ),
+                                  const SizedBox(width: 11),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
                                         Text(
-                                          title,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: palette.textSecondary,
-                                            fontSize: 11,
-                                            height: 1.25,
-                                          ),
-                                        ),
-                                      ],
-                                      if (preview?.site.isNotEmpty ??
-                                          false) ...[
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          preview!.site,
+                                          'Episode ${episode.number}',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            color: palette.textMuted,
-                                            fontSize: 9.5,
+                                            color: active
+                                                ? palette.accent
+                                                : palette.text,
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
                                           ),
                                         ),
+                                        if (title.isNotEmpty) ...[
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            title,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: palette.textSecondary,
+                                              fontSize: 11,
+                                              height: 1.25,
+                                            ),
+                                          ),
+                                        ],
+                                        if (preview?.site.isNotEmpty ??
+                                            false) ...[
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            preview!.site,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: palette.textMuted,
+                                              fontSize: 9.5,
+                                            ),
+                                          ),
+                                        ],
                                       ],
-                                    ],
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 7),
-                                Icon(
-                                  active
-                                      ? (_playing.value
-                                            ? Icons.equalizer_rounded
-                                            : Icons.pause_circle_filled_rounded)
-                                      : Icons.play_circle_outline_rounded,
-                                  color: active
-                                      ? palette.accent
-                                      : palette.textMuted,
-                                  size: 21,
-                                ),
-                              ],
+                                  const SizedBox(width: 7),
+                                  Icon(
+                                    active
+                                        ? (_playing.value
+                                              ? Icons.equalizer_rounded
+                                              : Icons
+                                                    .pause_circle_filled_rounded)
+                                        : Icons.play_circle_outline_rounded,
+                                    color: active
+                                        ? palette.accent
+                                        : palette.textMuted,
+                                    size: 21,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -1928,8 +1964,8 @@ class _PlayerPageState extends State<PlayerPage> {
         ? all
               .where(
                 (entry) =>
-                    entry.number >= _mobileEpisodeGroupStart &&
-                    entry.number <= _mobileEpisodeGroupStart + 99,
+                    entry.number >= _episodeGroupStart &&
+                    entry.number <= _episodeGroupStart + 99,
               )
               .toList(growable: false)
         : all;
@@ -1937,16 +1973,16 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   /// Aligns the displayed episode block with the playing episode when it moves
-  /// to another block (booting or next episode).
-  void _syncMobileEpisodeGroup() {
-    if (!_mobile) return;
-    final playing = _mobilePlayingEpisode;
+  /// to another block (booting, next episode or an episode pick).
+  void _syncEpisodeGroup() {
+    final playing = _episode;
     final start = _episodeGroupStartFor(playing);
-    if (start != _mobileEpisodeGroupStart) {
-      setState(() => _mobileEpisodeGroupStart = start);
+    if (start != _episodeGroupStart) {
+      setState(() => _episodeGroupStart = start);
     }
     _revealPlayingEpisode();
-    _ensureActiveGroupChipVisible();
+    _revealDesktopEpisode();
+    _revealActiveGroupChip();
   }
 
   /// Jumps the episode list so the playing episode is on screen.
@@ -1976,29 +2012,307 @@ class _PlayerPageState extends State<PlayerPage> {
     });
   }
 
-  GlobalKey _mobileGroupKey(int start) =>
-      _mobileGroupKeys.putIfAbsent(start, () => GlobalKey());
+  /// Episodes sorted ascending for the desktop panels.
+  List<StreamEpisode> _sortedEpisodes() => [..._episodes]
+    ..sort((first, second) => first.number.compareTo(second.number));
+
+  /// Episodes of the displayed block for the desktop panels (100 per block
+  /// once a series runs past 100 episodes).
+  List<StreamEpisode> _groupedEpisodes(List<StreamEpisode> sorted) {
+    if (sorted.length <= 100) return sorted;
+    return sorted
+        .where(
+          (entry) => _episodeGroupContains(_episodeGroupStart, entry.number),
+        )
+        .toList(growable: false);
+  }
+
+  GlobalKey _groupKey(Map<int, GlobalKey> keys, int start) =>
+      keys.putIfAbsent(start, () => GlobalKey());
+
+  void _ensureChipVisible(Map<int, GlobalKey> keys) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final chip = keys[_episodeGroupStart]?.currentContext;
+      if (chip != null) {
+        unawaited(
+          Scrollable.ensureVisible(
+            chip,
+            alignment: 0.5,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+          ),
+        );
+      }
+    });
+  }
+
+  /// Scrolls the desktop sidebar (and the open episode drawer) so the playing
+  /// episode sits comfortably inside the viewport.
+  void _revealDesktopEpisode() {
+    if (_mobile) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _scrollDesktopListToPlaying(
+        scroll: _sidebarEpisodeScroll,
+        tileKey: _sidebarPlayingKey,
+        extent: 77,
+        topPadding: 10,
+      );
+      if (_drawerOpen) {
+        _scrollDesktopListToPlaying(
+          scroll: _drawerEpisodeScroll,
+          tileKey: _drawerPlayingKey,
+          extent: 56,
+          topPadding: 8,
+        );
+      }
+    });
+  }
+
+  void _scrollDesktopListToPlaying({
+    required ScrollController scroll,
+    required GlobalKey tileKey,
+    required double extent,
+    required double topPadding,
+  }) {
+    if (!scroll.hasClients) return;
+    final visible = _groupedEpisodes(_sortedEpisodes());
+    final index = visible.indexWhere((entry) => entry.number == _episode);
+    if (index < 0) return;
+    final position = scroll.position;
+    final viewport = position.viewportDimension;
+    final top = topPadding + index * extent;
+    final current = position.pixels;
+    final tile = tileKey.currentContext;
+    final visibleOnScreen =
+        tile != null &&
+        top >= current + 4 &&
+        top + extent <= current + viewport - 4;
+    if (visibleOnScreen) return;
+    final target = (top - (viewport - extent) * 0.34)
+        .clamp(position.minScrollExtent, position.maxScrollExtent)
+        .toDouble();
+    if ((target - current).abs() > 1200) {
+      scroll.jumpTo(target);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final tileContext = tileKey.currentContext;
+        if (tileContext != null && tileContext.mounted) {
+          unawaited(
+            Scrollable.ensureVisible(
+              tileContext,
+              alignment: 0.34,
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+            ),
+          );
+        }
+      });
+      return;
+    }
+    unawaited(
+      scroll
+          .animateTo(
+            target,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOutCubic,
+          )
+          .then((_) {
+            if (!mounted) return;
+            final tileContext = tileKey.currentContext;
+            if (tileContext != null && tileContext.mounted) {
+              unawaited(
+                Scrollable.ensureVisible(
+                  tileContext,
+                  alignment: 0.34,
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOutCubic,
+                ),
+              );
+            }
+          }),
+    );
+  }
+
+  void _revealDrawerEpisode() {
+    if (_mobile) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_drawerOpen) return;
+      _scrollDesktopListToPlaying(
+        scroll: _drawerEpisodeScroll,
+        tileKey: _drawerPlayingKey,
+        extent: 56,
+        topPadding: 8,
+      );
+      _ensureChipVisible(_drawerGroupKeys);
+    });
+  }
 
   void _ensureActiveGroupChipVisible() {
     if (!_mobilePinnedEpisodeList) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final chip = _mobileGroupKey(_mobileEpisodeGroupStart).currentContext;
+      final chip = _mobileGroupKey(_episodeGroupStart).currentContext;
       if (chip != null) {
         Scrollable.ensureVisible(chip, alignment: 0.5);
       }
     });
   }
 
-  void _selectMobileEpisodeGroup(int start) {
-    if (start == _mobileEpisodeGroupStart) return;
-    setState(() => _mobileEpisodeGroupStart = start);
+  void _revealActiveGroupChip() {
+    if (_mobile) {
+      _ensureActiveGroupChipVisible();
+      return;
+    }
+    _ensureChipVisible(_sidebarGroupKeys);
+    if (_drawerOpen) _ensureChipVisible(_drawerGroupKeys);
+  }
+
+  GlobalKey _mobileGroupKey(int start) => _groupKey(_mobileGroupKeys, start);
+
+  void _selectEpisodeGroup(
+    int start, {
+    required Map<int, GlobalKey> keys,
+    ScrollController? scroll,
+  }) {
+    if (start == _episodeGroupStart) return;
+    setState(() => _episodeGroupStart = start);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (_mobileEpisodeScroll.hasClients) _mobileEpisodeScroll.jumpTo(0);
-      final chip = _mobileGroupKey(start).currentContext;
-      if (chip != null) Scrollable.ensureVisible(chip, alignment: 0.5);
+      if (scroll != null && scroll.hasClients) scroll.jumpTo(0);
+      final chip = keys[start]?.currentContext;
+      if (chip != null) {
+        unawaited(
+          Scrollable.ensureVisible(
+            chip,
+            alignment: 0.5,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+          ),
+        );
+      }
     });
+  }
+
+  void _selectMobileEpisodeGroup(int start) => _selectEpisodeGroup(
+    start,
+    keys: _mobileGroupKeys,
+    scroll: _mobileEpisodeScroll,
+  );
+
+  void _selectSidebarEpisodeGroup(int start) => _selectEpisodeGroup(
+    start,
+    keys: _sidebarGroupKeys,
+    scroll: _sidebarEpisodeScroll,
+  );
+
+  void _selectDrawerEpisodeGroup(int start) => _selectEpisodeGroup(
+    start,
+    keys: _drawerGroupKeys,
+    scroll: _drawerEpisodeScroll,
+  );
+
+  void _setDrawerOpen(bool open) {
+    if (_drawerOpen == open) return;
+    setState(() => _drawerOpen = open);
+    if (open) _revealDrawerEpisode();
+  }
+
+  /// Marks a just-finished episode as watched in whichever list the anime
+  /// belongs to: AniList when the account owns the entry, otherwise the
+  /// local/imported list. Reaching the final episode marks it completed.
+  Future<void> _syncCompletedEpisodeToList(int episodeNumber) async {
+    if (!mounted) return;
+    final prefs = context.read<AppPreferences>();
+    final library = context.read<UserLibrary>();
+    AnimeMedia? localEntry;
+    for (final item in prefs.myList) {
+      if (item.id == _mediaId) {
+        localEntry = item;
+        break;
+      }
+    }
+    final libraryEntry = library.entryFor(_mediaId);
+    final remoteEntry =
+        (_media?.isOnList ?? false)
+            ? _media
+            : ((libraryEntry?.isOnList ?? false) ? libraryEntry : null);
+    final useAniList =
+        prefs.hasAniListSession && (remoteEntry != null || localEntry == null);
+    // Keep the richest metadata (player payload) while taking list progress
+    // and score from whichever entry already carries a list record.
+    final listBase =
+        (_media?.isOnList ?? false)
+            ? _media!
+            : (localEntry ?? libraryEntry ?? remoteEntry ?? _media);
+    final metadata = _media ?? listBase;
+    if (metadata == null) return;
+
+    final progress = math.max(listBase!.listProgress ?? 0, episodeNumber);
+    final catalogueTotal = _episodes.isEmpty ? 0 : _episodes.last.number;
+    final total = math.max(catalogueTotal, metadata.episodes ?? 0);
+    final status = total > 0 && progress >= total ? 'COMPLETED' : 'CURRENT';
+    final score = listBase.listScore ?? metadata.listScore;
+    final updated = metadata.copyWith(
+      listStatus: status,
+      listProgress: progress,
+      listScore: score,
+      listUpdatedAt: DateTime.now(),
+    );
+
+    if (useAniList) {
+      try {
+        await aniListService.saveListEntry(
+          mediaId: _mediaId,
+          status: status,
+          progress: progress,
+          score: score?.round(),
+        );
+        if (!mounted) return;
+        library.applyLocalEntry(
+          _mediaId,
+          status: status,
+          progress: progress,
+          score: score,
+          media: updated,
+        );
+        _media = updated;
+        _showToast(
+          status == 'COMPLETED'
+              ? 'Marked as completed on AniList.'
+              : 'Episode $episodeNumber watched · marked as watching on AniList.',
+        );
+      } on Object {
+        if (mounted) {
+          _showToast(
+            'Watched episode $episodeNumber, but AniList could not be updated.',
+          );
+        }
+      }
+      return;
+    }
+
+    await prefs.upsertLocalEntry(
+      updated,
+      status: status,
+      progress: progress,
+      score: score,
+    );
+    if (!mounted) return;
+    library.applyLocalEntry(
+      _mediaId,
+      status: status,
+      progress: progress,
+      score: score,
+      media: updated,
+    );
+    _media = updated;
+    _showToast(
+      status == 'COMPLETED'
+          ? 'Marked as completed.'
+          : 'Episode $episodeNumber watched · marked as watching.',
+    );
   }
 
   /// Section header above the list: title, episode count, the current
@@ -2099,25 +2413,43 @@ class _PlayerPageState extends State<PlayerPage> {
 
   /// Horizontal block picker shown only for series with more than 100
   /// episodes: 1–100, 101–200 and so on.
-  Widget _buildMobileEpisodeGroups(AnimePalette palette, int total) {
+  Widget _buildMobileEpisodeGroups(AnimePalette palette, int total) =>
+      _buildEpisodeGroupChips(
+        palette,
+        total,
+        keys: _mobileGroupKeys,
+        onSelect: _selectMobileEpisodeGroup,
+        padding: const EdgeInsets.only(top: 10, bottom: 2),
+      );
+
+  /// Shared block picker used by the mobile episode list and both desktop
+  /// panels. Each surface owns its chip keys so the same chip can be shown in
+  /// the sidebar and the drawer at once.
+  Widget _buildEpisodeGroupChips(
+    AnimePalette palette,
+    int total, {
+    required Map<int, GlobalKey> keys,
+    required ValueChanged<int> onSelect,
+    EdgeInsetsGeometry padding = const EdgeInsets.only(top: 10, bottom: 2),
+  }) {
     final onAccent = Theme.of(context).colorScheme.onPrimary;
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.only(top: 10, bottom: 2),
+      padding: padding,
       child: Row(
         children: [
           for (var start = 1; start <= total; start += 100)
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: Material(
-                key: _mobileGroupKey(start),
-                color: start == _mobileEpisodeGroupStart
+                key: _groupKey(keys, start),
+                color: start == _episodeGroupStart
                     ? palette.accent
                     : palette.surface2,
                 borderRadius: BorderRadius.circular(999),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
-                  onTap: () => _selectMobileEpisodeGroup(start),
+                  onTap: () => onSelect(start),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
@@ -2126,7 +2458,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(999),
                       border: Border.all(
-                        color: start == _mobileEpisodeGroupStart
+                        color: start == _episodeGroupStart
                             ? palette.accent
                             : palette.border,
                       ),
@@ -2134,7 +2466,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     child: Text(
                       '$start–${math.min(start + 99, total)}',
                       style: TextStyle(
-                        color: start == _mobileEpisodeGroupStart
+                        color: start == _episodeGroupStart
                             ? onAccent
                             : palette.textSecondary,
                         fontSize: 11.5,
@@ -3264,7 +3596,7 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void _openEpisodes() {
-    setState(() => _drawerOpen = true);
+    _setDrawerOpen(true);
   }
 
   /// Touch settings sheet: one grouped place for audio, source/quality and
@@ -3959,7 +4291,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   palette: palette,
                   icon: Icons.view_sidebar_outlined,
                   tooltip: 'Episodes (E)',
-                  onTap: () => setState(() => _drawerOpen = true),
+                  onTap: () => _setDrawerOpen(true),
                 ),
               _IconButton(
                 palette: palette,
@@ -4362,22 +4694,26 @@ class _PlayerPageState extends State<PlayerPage> {
     ],
   );
 
-  Widget _buildDrawer(AnimePalette palette) => Positioned.fill(
-    child: Stack(
-      children: [
-        Positioned.fill(
-          child: IgnorePointer(
-            ignoring: !_drawerOpen,
-            child: AnimatedOpacity(
-              opacity: _drawerOpen ? 1 : 0,
-              duration: const Duration(milliseconds: 220),
-              child: GestureDetector(
-                onTap: () => setState(() => _drawerOpen = false),
-                child: const ColoredBox(color: Color(0x99000000)),
+  Widget _buildDrawer(AnimePalette palette) {
+    final episodes = _sortedEpisodes();
+    final grouped = episodes.length > 100;
+    final visible = _groupedEpisodes(episodes);
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              ignoring: !_drawerOpen,
+              child: AnimatedOpacity(
+                opacity: _drawerOpen ? 1 : 0,
+                duration: const Duration(milliseconds: 220),
+                child: GestureDetector(
+                  onTap: () => _setDrawerOpen(false),
+                  child: const ColoredBox(color: Color(0x99000000)),
+                ),
               ),
             ),
           ),
-        ),
         AnimatedPositioned(
           duration: const Duration(milliseconds: 260),
           curve: Curves.easeOutCubic,
@@ -4415,14 +4751,25 @@ class _PlayerPageState extends State<PlayerPage> {
                         palette: palette,
                         icon: Icons.close_rounded,
                         tooltip: 'Close',
-                        onTap: () => setState(() => _drawerOpen = false),
+                        onTap: () => _setDrawerOpen(false),
                       ),
                     ],
                   ),
                 ),
                 Divider(height: 1, color: palette.border),
+                if (grouped)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: _buildEpisodeGroupChips(
+                      palette,
+                      episodes.length,
+                      keys: _drawerGroupKeys,
+                      onSelect: _selectDrawerEpisodeGroup,
+                      padding: const EdgeInsets.only(top: 10, bottom: 2),
+                    ),
+                  ),
                 Expanded(
-                  child: _episodes.isEmpty
+                  child: episodes.isEmpty
                       ? Center(
                           child: Padding(
                             padding: const EdgeInsets.all(24),
@@ -4439,10 +4786,12 @@ class _PlayerPageState extends State<PlayerPage> {
                           ),
                         )
                       : ListView.builder(
+                          controller: _drawerEpisodeScroll,
                           padding: const EdgeInsets.all(8),
-                          itemCount: _episodes.length,
+                          itemExtent: 56,
+                          itemCount: visible.length,
                           itemBuilder: (context, index) {
-                            final episode = _episodes[index];
+                            final episode = visible[index];
                             final active = episode.number == _episode;
                             final preview = _episodePreviews[episode.number];
                             final still = preview?.thumbnail ?? '';
@@ -4455,6 +4804,7 @@ class _PlayerPageState extends State<PlayerPage> {
                                 ? still
                                 : (_media?.coverImage ?? '');
                             return Material(
+                              key: active ? _drawerPlayingKey : null,
                               color: active
                                   ? palette.accentSoft
                                   : Colors.transparent,
@@ -4462,7 +4812,7 @@ class _PlayerPageState extends State<PlayerPage> {
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(9),
                                 onTap: () {
-                                  setState(() => _drawerOpen = false);
+                                  _setDrawerOpen(false);
                                   if (episode.number != _episode) {
                                     _playEpisode(episode.number);
                                   } else {
@@ -4566,8 +4916,9 @@ class _PlayerPageState extends State<PlayerPage> {
           ),
         ),
       ],
-    ),
-  );
+      ),
+    );
+  }
 
   /// Desktop keeps the mid-edge toast card. On phones and tablets the toast
   /// is a temporary bottom snackbar that slides up over the home-indicator

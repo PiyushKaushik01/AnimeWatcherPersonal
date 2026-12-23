@@ -71,8 +71,9 @@ class UserLibrary extends ChangeNotifier {
     required String status,
     required int progress,
     double? score,
+    AnimeMedia? media,
   }) {
-    final current = _byId[id];
+    final current = _byId[id] ?? (media?.id == id ? media : null);
     if (current == null) return;
     final updated = current.copyWith(
       listStatus: status,
@@ -80,9 +81,12 @@ class UserLibrary extends ChangeNotifier {
       listScore: score ?? current.listScore,
       listUpdatedAt: DateTime.now(),
     );
+    final exists = _byId.containsKey(id);
     _entries = List.unmodifiable([
-      for (final item in _entries)
-        if (item.id == id) updated else item,
+      if (exists)
+        for (final item in _entries)
+          if (item.id == id) updated else item
+      else ...[updated, ..._entries],
     ]);
     _byId = {..._byId, id: updated};
     notifyListeners();

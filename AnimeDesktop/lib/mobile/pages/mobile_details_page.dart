@@ -9,6 +9,7 @@ import '../../services/anilist_service.dart';
 import '../../state/app_preferences.dart';
 import '../../state/user_library.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_motion.dart';
 import '../../widgets/list_entry_editor.dart';
 import '../mobile_ui.dart';
 import '../widgets/mobile_common.dart';
@@ -55,14 +56,15 @@ class _MobileDetailsPageState extends State<MobileDetailsPage> {
       body: FutureBuilder<AnimeDetails>(
         future: _future,
         builder: (context, snapshot) {
+          final Widget child;
           if (snapshot.hasData) {
-            return _MobileDetailsBody(
+            child = _MobileDetailsBody(
               key: ValueKey(snapshot.data!.media.id),
               details: snapshot.data!,
             );
-          }
-          if (snapshot.hasError) {
-            return SafeArea(
+          } else if (snapshot.hasError) {
+            child = SafeArea(
+              key: const ValueKey('mobile-details-error'),
               child: Column(
                 children: [
                   const Padding(
@@ -83,8 +85,12 @@ class _MobileDetailsPageState extends State<MobileDetailsPage> {
                 ],
               ),
             );
+          } else {
+            child = const _MobileDetailsSkeleton(
+              key: ValueKey('mobile-details-loading'),
+            );
           }
-          return const _MobileDetailsSkeleton();
+          return AppFadeSwitcher(child: child);
         },
       ),
     );
@@ -92,7 +98,7 @@ class _MobileDetailsPageState extends State<MobileDetailsPage> {
 }
 
 class _MobileDetailsSkeleton extends StatelessWidget {
-  const _MobileDetailsSkeleton();
+  const _MobileDetailsSkeleton({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -125,14 +131,7 @@ class _MobileDetailsSkeleton extends StatelessWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Container(
-                      width: 116,
-                      height: 174,
-                      decoration: BoxDecoration(
-                        color: p.surface2,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
+                    const ShimmerBox(width: 116, height: 174, radius: 14),
                     const SizedBox(width: 16),
                     Expanded(
                       child: Column(
@@ -175,14 +174,7 @@ class _MobileDetailsSkeleton extends StatelessWidget {
   }
 
   Widget _bar(AnimePalette p, double width, double height, {double radius = 6}) =>
-      Container(
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          color: p.surface2,
-          borderRadius: BorderRadius.circular(radius),
-        ),
-      );
+      ShimmerBox(width: width, height: height, radius: radius);
 }
 
 class _MobileDetailsBody extends StatefulWidget {
@@ -449,7 +441,7 @@ class _MobileDetailsBodyState extends State<_MobileDetailsBody> {
             children: [
               _topBar(context),
               const SizedBox(height: 22),
-              Center(child: _Poster(media: _media, width: 172)),
+              _Poster(media: _media, width: 172),
               const SizedBox(height: 20),
               _HeroHeading(media: _media, compact: false),
               const SizedBox(height: 16),

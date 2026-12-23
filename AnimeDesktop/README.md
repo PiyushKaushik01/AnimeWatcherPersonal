@@ -2,9 +2,9 @@
 
 **Your anime, all in one place — for Windows PC and Android.**
 
-AnimeWatcher is a native app for discovering anime, syncing your AniList list, watching episodes in a reliable player, and reading manga. Version **1.0.0** is the first official release for both Windows and Android.
+AnimeWatcher is a native app for discovering anime, syncing your AniList list, watching episodes in a reliable player, and reading manga. Version **1.0.1** is the latest release for both Windows and Android.
 
-> Looking for downloads and the full feature tour? Start with the [main README](../README.md) or the [1.0.0 release notes](../RELEASE_NOTES-1.0.0.md).
+> Looking for downloads and the full feature tour? Start with the [main README](../README.md) or the [1.0.1 release notes](../RELEASE_NOTES-1.0.1.md).
 
 ## Install
 
@@ -58,6 +58,6 @@ flutter build windows --release
 flutter build apk --release   # builds the arm64 bundle with the embedded runtime
 ```
 
-- Keep the version in sync across `pubspec.yaml` (`version: 1.0.0+7`), `lib/services/app_update_service.dart` (`appVersion`) and `installer/AnimeWatcher.nsi`. Release tags use `v<version>`.
+- Keep the version in sync across `pubspec.yaml` (`version: 1.0.1+8`), `lib/services/app_update_service.dart` (`appVersion`) and `installer/AnimeWatcher.nsi`. Release tags use `v<version>`.
 - Windows release staging and the NSIS installer scripts live in the repository root (`installer/AnimeWatcher.nsi`, `installer/build-installer.ps1`).
 - Accounts and profile sync use the Supabase project configured in `lib/config/app_config.dart`.

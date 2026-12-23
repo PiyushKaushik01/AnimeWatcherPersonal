@@ -4,8 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/anime_media.dart';
 import '../services/anilist_service.dart';
+import '../theme/app_scroll.dart';
 import '../theme/app_theme.dart';
 import '../widgets/anime_card.dart';
+import '../widgets/app_motion.dart';
 import '../widgets/app_select.dart';
 
 class BrowsePage extends StatefulWidget {
@@ -54,7 +56,7 @@ class _BrowsePageState extends State<BrowsePage> {
     'FALL': 'Fall',
   };
 
-  final _scroll = ScrollController();
+  final _scroll = SmoothScrollController();
   final _search = TextEditingController();
   Timer? _debounce;
   List<AnimeMedia> _items = [];
@@ -1081,18 +1083,8 @@ class _SkeletonCard extends StatelessWidget {
   final AnimePalette palette;
 
   @override
-  Widget build(BuildContext context) => AspectRatio(
-    aspectRatio: 2 / 3,
-    child: Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [palette.surface2, palette.surface3, palette.surface2],
-          stops: const [0.2, 0.5, 0.8],
-        ),
-        borderRadius: BorderRadius.circular(13),
-      ),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      const AspectRatio(aspectRatio: 2 / 3, child: ShimmerBox(radius: 13));
 }
 
 class _EmptyState extends StatelessWidget {

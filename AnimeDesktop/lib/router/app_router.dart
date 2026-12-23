@@ -135,8 +135,8 @@ GoRouter _buildMobileRouter() {
   return router;
 }
 
-/// Desktop pages keep the instant, no-transition switch. Mobile pushes use a
-/// platform-style slide/fade so tapping a poster feels native.
+/// Mobile pushes use a platform-style slide/fade so tapping a poster feels
+/// native; root tabs get a quick cross-fade instead of a hard cut.
 Page<void> _mobilePage(GoRouterState state, Widget child) {
   final path = state.uri.path;
   final root =
@@ -146,7 +146,7 @@ Page<void> _mobilePage(GoRouterState state, Widget child) {
       path == '/history' ||
       path == '/manga';
   if (root) {
-    return NoTransitionPage<void>(key: state.pageKey, child: child);
+    return _FadePage<void>(key: state.pageKey, child: child);
   }
   return MaterialPage<void>(
     key: state.pageKey,
@@ -155,5 +155,39 @@ Page<void> _mobilePage(GoRouterState state, Widget child) {
   );
 }
 
-NoTransitionPage<void> _page(GoRouterState state, Widget child) =>
-    NoTransitionPage<void>(key: state.pageKey, child: child);
+/// Desktop switches fade and lift a couple of pixels so pages settle in
+/// instead of snapping, while staying fast enough for repeated navigation.
+Page<void> _page(GoRouterState state, Widget child) => _FadePage<void>(
+  key: state.pageKey,
+  distance: 10,
+  duration: const Duration(milliseconds: 240),
+  child: child,
+);
+
+class _FadePage<T> extends CustomTransitionPage<T> {
+  _FadePage({
+    required super.child,
+    super.key,
+    double distance = 0,
+    Duration duration = const Duration(milliseconds: 180),
+  }) : super(
+         transitionDuration: duration,
+         reverseTransitionDuration: const Duration(milliseconds: 160),
+         transitionsBuilder: (context, animation, secondaryAnimation, child) {
+           final curved = CurvedAnimation(
+             parent: animation,
+             curve: Curves.easeOutCubic,
+             reverseCurve: Curves.easeInCubic,
+           );
+           final fade = FadeTransition(opacity: curved, child: child);
+           if (distance == 0) return fade;
+           return SlideTransition(
+             position: Tween<Offset>(
+               begin: Offset(0, distance / 1000),
+               end: Offset.zero,
+             ).animate(curved),
+             child: fade,
+           );
+         },
+       );
+}

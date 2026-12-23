@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 
 /// The build's own version. Keep in sync with `version:` in pubspec.yaml.
-const String appVersion = '1.0.0';
+const String appVersion = '1.0.1';
 
 /// One published GitHub release, reduced to what the app needs to offer an
 /// update.
