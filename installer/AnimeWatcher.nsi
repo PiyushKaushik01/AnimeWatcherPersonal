@@ -1,10 +1,10 @@
 ; AnimeWatcher Windows installer (NSIS 3)
 ;
 ; Build with installer\build-installer.ps1, or directly:
-;   makensis /DSTAGE_DIR=C:\path\to\dist\AnimeWatcher-1.0.1-win64 ^
-;            /DOUT_FILE=C:\path\to\dist\AnimeWatcher-1.0.1-Setup.exe ^
+;   makensis /DSTAGE_DIR=C:\path\to\dist\AnimeWatcher-1.0.2-win64 ^
+;            /DOUT_FILE=C:\path\to\dist\AnimeWatcher-1.0.2-Setup.exe ^
 ;            /DICON_FILE=C:\path\to\app_icon.ico ^
-;            /DAPP_VERSION=1.0.1 /DAPP_FILE_VERSION=1.0.1.0 installer\AnimeWatcher.nsi
+;            /DAPP_VERSION=1.0.2 /DAPP_FILE_VERSION=1.0.2.0 installer\AnimeWatcher.nsi
 ;
 ; Installs the full app + bundled streaming server, creates Desktop and
 ; Start Menu shortcuts, registers in Add or Remove Programs, and ships an
@@ -21,16 +21,16 @@
 Unicode True
 
 !ifndef APP_VERSION
-  !define APP_VERSION "1.0.1"
+  !define APP_VERSION "1.0.2"
 !endif
 !ifndef APP_FILE_VERSION
-  !define APP_FILE_VERSION "1.0.1.0"
+  !define APP_FILE_VERSION "1.0.2.0"
 !endif
 !ifndef STAGE_DIR
-  !define STAGE_DIR "..\dist\AnimeWatcher-1.0.1-win64"
+  !define STAGE_DIR "..\dist\AnimeWatcher-1.0.2-win64"
 !endif
 !ifndef OUT_FILE
-  !define OUT_FILE "..\dist\AnimeWatcher-1.0.1-Setup.exe"
+  !define OUT_FILE "..\dist\AnimeWatcher-1.0.2-Setup.exe"
 !endif
 !ifndef ICON_FILE
   !define ICON_FILE "..\AnimeDesktop\windows\runner\resources\app_icon.ico"

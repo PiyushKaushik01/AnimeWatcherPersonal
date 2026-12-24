@@ -48,6 +48,8 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
   bool _updateChecked = false;
   bool _updateOk = true;
   bool _updateAvailable = false;
+  bool _installingUpdate = false;
+  double? _updateProgress;
   String? _updateMessage;
   AppRelease? _release;
 
@@ -175,7 +177,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
   }
 
   Future<void> _checkUpdates({bool silent = false}) async {
-    if (_updateBusy) return;
+    if (_updateBusy || _installingUpdate) return;
     setState(() {
       _updateBusy = true;
       if (!silent) _updateMessage = null;
@@ -208,6 +210,61 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
         _updateOk = false;
         _updateAvailable = false;
         _updateMessage = 'Could not check GitHub: $error';
+      });
+    }
+  }
+
+  Future<void> _installUpdate() async {
+    final release = _release;
+    if (release == null || _installingUpdate) return;
+    if (!MobileUi.isAndroid || !release.canInstallAndroid) {
+      await _openUrl(release.downloadUrl ?? release.pageUrl);
+      return;
+    }
+    setState(() {
+      _installingUpdate = true;
+      _updateOk = true;
+      _updateProgress = 0;
+      _updateMessage = 'Preparing update…';
+    });
+    try {
+      final result = await appUpdateService.downloadAndInstallAndroidUpdate(
+        release,
+        onStatus: (status) {
+          if (!mounted) return;
+          setState(() => _updateMessage = status);
+        },
+        onProgress: (received, total) {
+          if (!mounted) return;
+          final megabytes = (received / (1024 * 1024)).toStringAsFixed(1);
+          setState(() {
+            _updateProgress = total > 0
+                ? (received / total).clamp(0.0, 1.0)
+                : null;
+            _updateMessage = total > 0
+                ? 'Downloading v${release.version} — $megabytes / '
+                      '${(total / (1024 * 1024)).toStringAsFixed(1)} MB'
+                : 'Downloading v${release.version} — $megabytes MB';
+          });
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _installingUpdate = false;
+        _updateProgress = null;
+        _updateMessage = result == AndroidUpdateResult.needsPermission
+            ? 'Allow AnimeWatcher to install apps on the screen that just '
+                  'opened, then tap Install ${release.version} again.'
+            : 'Install prompt opened. Confirm it to finish updating to '
+                  'v${release.version}.';
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _installingUpdate = false;
+        _updateProgress = null;
+        _updateOk = false;
+        _updateMessage = 'Update failed: $error';
       });
     }
   }
@@ -626,10 +683,14 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                     palette: p,
                     icon: Icons.system_update_alt_rounded,
                     title: 'App updates',
-                    subtitle:
-                        'New builds are published as GitHub releases. Check '
-                        'here to see whether a newer version is available, '
-                        'then open it from the release page.',
+                    subtitle: MobileUi.isAndroid
+                        ? 'New builds are published as GitHub releases. '
+                              'Check here for a newer version, then install '
+                              'it right inside the app: the APK is downloaded, '
+                              'verified and handed to the Android installer.'
+                        : 'New builds are published as GitHub releases. Check '
+                              'here to see whether a newer version is '
+                              'available, then open it from the release page.',
                     children: [
                       _MobileStatusPanel(
                         palette: p,
@@ -651,6 +712,18 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                             : Icons.check_circle_outline,
                         text: _updateMessage ?? 'Current version: v$appVersion',
                       ),
+                      if (_installingUpdate) ...[
+                        const SizedBox(height: 12),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: _updateProgress,
+                            minHeight: 6,
+                            backgroundColor: p.surface3,
+                            color: p.accent,
+                          ),
+                        ),
+                      ],
                       if (_release != null &&
                           _release!.notes.isNotEmpty &&
                           _updateAvailable) ...[
@@ -679,7 +752,9 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                       SizedBox(
                         height: 48,
                         child: FilledButton.icon(
-                          onPressed: _updateBusy ? null : () => _checkUpdates(),
+                          onPressed: _updateBusy || _installingUpdate
+                              ? null
+                              : () => _checkUpdates(),
                           icon: _updateBusy
                               ? const SizedBox(
                                   width: 15,
@@ -706,12 +781,37 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                         SizedBox(
                           height: 48,
                           child: OutlinedButton.icon(
-                            onPressed: () => _openUrl(
-                              _release!.downloadUrl ?? _release!.pageUrl,
-                            ),
-                            icon: const Icon(Icons.download_rounded, size: 18),
+                            onPressed: _installingUpdate
+                                ? null
+                                : (MobileUi.isAndroid &&
+                                      _release!.canInstallAndroid)
+                                ? _installUpdate
+                                : () => _openUrl(
+                                    _release!.downloadUrl ??
+                                        _release!.pageUrl,
+                                  ),
+                            icon: _installingUpdate
+                                ? const SizedBox(
+                                    width: 15,
+                                    height: 15,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : Icon(
+                                    MobileUi.isAndroid &&
+                                            _release!.canInstallAndroid
+                                        ? Icons.system_update_alt_rounded
+                                        : Icons.download_rounded,
+                                    size: 18,
+                                  ),
                             label: Text(
-                              _release!.assetName == null
+                              _installingUpdate
+                                  ? 'Updating…'
+                                  : (MobileUi.isAndroid &&
+                                        _release!.canInstallAndroid)
+                                  ? 'Install ${_release!.version}'
+                                  : _release!.assetName == null
                                   ? 'Open release page'
                                   : 'Download ${_release!.version}',
                             ),
@@ -728,7 +828,9 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                         Align(
                           alignment: Alignment.centerLeft,
                           child: TextButton.icon(
-                            onPressed: () => _openUrl(_release!.pageUrl),
+                            onPressed: _installingUpdate
+                                ? null
+                                : () => _openUrl(_release!.pageUrl),
                             icon: const Icon(
                               Icons.open_in_new_rounded,
                               size: 16,
@@ -750,7 +852,8 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                   const SizedBox(height: 20),
                   Center(
                     child: Text(
-                      'AnimeWatcher · v$appVersion',
+                      'AnimeWatcher · v$appVersion'
+                      '${appBuildNumber.isEmpty ? '' : ' (build $appBuildNumber)'}',
                       style: TextStyle(color: p.textMuted, fontSize: 11.5),
                     ),
                   ),

@@ -406,7 +406,10 @@ class _AniListSettingsPageState extends State<AniListSettingsPage> {
                       : _updateAvailable
                       ? Icons.arrow_circle_up_rounded
                       : Icons.check_circle_outline,
-                  text: _updateMessage ?? 'Current version: v$appVersion',
+                  text:
+                      _updateMessage ??
+                      'Current version: v$appVersion'
+                          '${appBuildNumber.isEmpty ? '' : ' (build $appBuildNumber)'}',
                 ),
                 if (_installingUpdate) ...[
                   const SizedBox(height: 12),

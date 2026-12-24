@@ -3,9 +3,36 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
 
-/// The build's own version. Keep in sync with `version:` in pubspec.yaml.
-const String appVersion = '1.0.1';
+/// Fallback used only when platform metadata cannot be read (for example in
+/// tests). Keep in sync with `version:` in pubspec.yaml.
+const String fallbackAppVersion = '1.0.2';
+
+/// The running installed package's version (for example `1.0.2`).
+///
+/// [loadInstalledAppVersion] fills this from the platform's package metadata so
+/// the version shown in the app always matches the binary that is running,
+/// including right after an in-app update.
+String appVersion = fallbackAppVersion;
+
+/// The running installed package's build number (for example `9`).
+String appBuildNumber = '';
+
+/// Reads the version of the installed binary from platform package metadata.
+Future<void> loadInstalledAppVersion() async {
+  try {
+    final info = await PackageInfo.fromPlatform();
+    final version = info.version.trim().split('+').first;
+    if (version.isNotEmpty) appVersion = version;
+    final build = info.buildNumber.trim();
+    if (build.isNotEmpty) appBuildNumber = build;
+  } on Object {
+    // Keep the fallback constants.
+  }
+}
 
 /// One published GitHub release, reduced to what the app needs to offer an
 /// update.
@@ -42,6 +69,25 @@ class AppRelease {
         name.endsWith('.exe') &&
         name.contains('setup');
   }
+
+  /// True when the release has an Android APK and a checksum file this build
+  /// can verify it against before installing it.
+  bool get canInstallAndroid {
+    final name = assetName?.toLowerCase() ?? '';
+    return downloadUrl != null &&
+        checksumUrl != null &&
+        name.endsWith('.apk');
+  }
+}
+
+/// Outcome of handing a verified APK to the Android package installer.
+enum AndroidUpdateResult {
+  /// The system installer was opened to confirm the update.
+  installing,
+
+  /// Android needs the user to allow installs from this app first; the app's
+  /// permission screen was opened and the verified APK can be reused.
+  needsPermission,
 }
 
 class AppUpdateException implements Exception {
@@ -311,6 +357,177 @@ class AppUpdateService {
     }
   }
 
+  /// Downloads [release]'s APK into the app cache, verifies its SHA-256 against
+  /// the release's checksum file, and hands it to the Android package
+  /// installer through the `animewatcher/updater` platform channel.
+  ///
+  /// Returns [AndroidUpdateResult.needsPermission] when Android still needs the
+  /// user to allow installs from this app; the permission screen was opened
+  /// and the caller can retry (the verified APK is reused).
+  Future<AndroidUpdateResult> downloadAndInstallAndroidUpdate(
+    AppRelease release, {
+    void Function(int received, int total)? onProgress,
+    void Function(String status)? onStatus,
+  }) async {
+    if (!Platform.isAndroid) {
+      throw const AppUpdateException(
+        'In-app updates are available in the Android app.',
+      );
+    }
+    final url = release.downloadUrl;
+    final rawAssetName = release.assetName;
+    final checksumUrl = release.checksumUrl;
+    if (url == null ||
+        rawAssetName == null ||
+        checksumUrl == null ||
+        !release.canInstallAndroid) {
+      throw const AppUpdateException(
+        'This release does not include an Android APK or its checksum yet. '
+        'Open the release page to download it.',
+      );
+    }
+    final assetName = rawAssetName.split(RegExp(r'[/\\]')).last;
+    if (!assetName.toLowerCase().endsWith('.apk')) {
+      throw const AppUpdateException(
+        'The latest release has no Android APK.',
+      );
+    }
+
+    final temp = await getTemporaryDirectory();
+    final folder = Directory('${temp.path}${Platform.pathSeparator}updates');
+    if (!folder.existsSync()) await folder.create(recursive: true);
+    final target = File('${folder.path}${Platform.pathSeparator}$assetName');
+    final part = File('${target.path}.part');
+
+    onStatus?.call('Reading the published checksum…');
+    final expected = await _fetchChecksum(checksumUrl, assetName);
+
+    // Reuse a previously downloaded APK (for example after returning from the
+    // install-permission screen) when it still matches the published checksum.
+    if (await target.exists()) {
+      if (await _sha256OfFile(target) == expected) {
+        onStatus?.call('Using the downloaded update…');
+        return _installAndroidApk(target.path);
+      }
+      await _deleteIfExists(target);
+    }
+
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20);
+    IOSink? sink;
+    try {
+      onStatus?.call('Downloading $assetName…');
+      final request = await client.getUrl(Uri.parse(url));
+      request.followRedirects = true;
+      request.headers.set(
+        HttpHeaders.userAgentHeader,
+        'AnimeWatcher/$appVersion',
+      );
+      final response = await request.close().timeout(
+        const Duration(seconds: 40),
+      );
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw AppUpdateException(
+          'GitHub answered HTTP ${response.statusCode} for the update.',
+        );
+      }
+      final total = response.contentLength;
+      var received = 0;
+      var lastReport = DateTime.fromMillisecondsSinceEpoch(0);
+      final digestSink = _DigestSink();
+      final hashSink = sha256.startChunkedConversion(digestSink);
+      final fileSink = part.openWrite();
+      sink = fileSink;
+      await for (final chunk in response.timeout(
+        const Duration(seconds: 60),
+      )) {
+        fileSink.add(chunk);
+        hashSink.add(chunk);
+        received += chunk.length;
+        final now = DateTime.now();
+        if (onProgress != null &&
+            (now.difference(lastReport).inMilliseconds >= 120 ||
+                (total > 0 && received >= total))) {
+          lastReport = now;
+          onProgress(received, total);
+        }
+      }
+      await fileSink.flush();
+      await fileSink.close();
+      sink = null;
+      hashSink.close();
+      onProgress?.call(received, total);
+
+      final actual = digestSink.value.toString().toLowerCase();
+      if (actual != expected) {
+        await _deleteIfExists(part);
+        throw const AppUpdateException(
+          'The downloaded APK did not match the published SHA-256 checksum, '
+          'so it was not installed.',
+        );
+      }
+      await _deleteIfExists(target);
+      await part.rename(target.path);
+
+      onStatus?.call('Opening the Android installer…');
+      return await _installAndroidApk(target.path);
+    } on SocketException catch (error) {
+      await _deleteIfExists(part);
+      throw AppUpdateException(
+        'Could not download the update (${error.message}).',
+      );
+    } on HttpException catch (error) {
+      await _deleteIfExists(part);
+      throw AppUpdateException('Update download failed (${error.message}).');
+    } on TimeoutException {
+      await _deleteIfExists(part);
+      throw const AppUpdateException(
+        'The update download timed out. Check your connection and try again.',
+      );
+    } on Object {
+      await _deleteIfExists(part);
+      rethrow;
+    } finally {
+      try {
+        await sink?.close();
+      } on Object {
+        // The stream may already be closed after a failed write.
+      }
+      client.close(force: true);
+    }
+  }
+
+  Future<AndroidUpdateResult> _installAndroidApk(String path) async {
+    try {
+      const channel = MethodChannel('animewatcher/updater');
+      final result = await channel.invokeMapMethod<String, dynamic>(
+        'installApk',
+        {'path': path},
+      );
+      return result?['needsPermission'] == true
+          ? AndroidUpdateResult.needsPermission
+          : AndroidUpdateResult.installing;
+    } on PlatformException catch (error) {
+      throw AppUpdateException(
+        error.message ?? 'Could not start the Android installer.',
+      );
+    } on MissingPluginException {
+      throw const AppUpdateException(
+        'The Android installer is not available in this build.',
+      );
+    }
+  }
+
+  static Future<String> _sha256OfFile(File file) async {
+    final digestSink = _DigestSink();
+    final hashSink = sha256.startChunkedConversion(digestSink);
+    await for (final chunk in file.openRead()) {
+      hashSink.add(chunk);
+    }
+    hashSink.close();
+    return digestSink.value.toString().toLowerCase();
+  }
+
   Future<String> _fetchChecksum(String checksumUrl, String assetName) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15);
@@ -341,7 +558,7 @@ class AppUpdateService {
         if (base == wanted) return match.group(1)!.toLowerCase();
       }
       throw const AppUpdateException(
-        'The release checksum file does not list the installer.',
+        'The release checksum file does not list the update file.',
       );
     } on SocketException catch (error) {
       throw AppUpdateException(
@@ -422,8 +639,8 @@ class AppUpdateService {
     return 0;
   }
 
-  static bool isNewer(String releaseVersion, [String current = appVersion]) =>
-      compareVersions(releaseVersion, current) > 0;
+  static bool isNewer(String releaseVersion, [String? current]) =>
+      compareVersions(releaseVersion, current ?? appVersion) > 0;
 }
 
 const AppUpdateService appUpdateService = AppUpdateService();

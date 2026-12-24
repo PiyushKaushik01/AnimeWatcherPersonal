@@ -6,13 +6,13 @@
 
 Discover something new, keep your AniList list in sync, and watch in a player that just works — now on Windows PC and Android.
 
-**v1.0.1 · Windows + Android**
+**v1.0.2 · Windows + Android**
 
 [![Latest release](https://img.shields.io/github/v/release/PiyushKaushik01/AnimeWatcherPersonal?label=release&color=e85d75)](https://github.com/PiyushKaushik01/AnimeWatcherPersonal/releases/latest)
 [![Windows](https://img.shields.io/badge/Windows-10%2F11%20x64-4f8cff?logo=windows)](https://github.com/PiyushKaushik01/AnimeWatcherPersonal/releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%2B%20arm64-3ddc84?logo=android&logoColor=white)](https://github.com/PiyushKaushik01/AnimeWatcherPersonal/releases/latest)
 
-**[Download AnimeWatcher 1.0.1](https://github.com/PiyushKaushik01/AnimeWatcherPersonal/releases/latest)**
+**[Download AnimeWatcher 1.0.2](https://github.com/PiyushKaushik01/AnimeWatcherPersonal/releases/latest)**
 
 </div>
 
@@ -22,21 +22,21 @@ Discover something new, keep your AniList list in sync, and watch in a player th
 
 | Platform | File | Notes |
 | --- | --- | --- |
-| **Windows 10/11 (64-bit)** | `AnimeWatcher-1.0.1-Setup.exe` | **Recommended.** One-click installer with Start Menu and desktop shortcuts. Sets up everything the app needs to play video, and can update itself later. |
-| **Windows (portable)** | `AnimeWatcher-1.0.1-win64.zip` | Unzip and run `anime_desktop.exe`. For portable use, install Node.js 20 or newer first (the Setup installer handles this automatically). |
-| **Android (64-bit ARM)** | `AnimeWatcher-1.0.1-android-arm64.apk` | Install on Android 7.0 or newer. Everything the app needs is already inside the APK — no PC companion or extra downloads. |
+| **Windows 10/11 (64-bit)** | `AnimeWatcher-1.0.2-Setup.exe` | **Recommended.** One-click installer with Start Menu and desktop shortcuts. Sets up everything the app needs to play video, and can update itself later. |
+| **Windows (portable)** | `AnimeWatcher-1.0.2-win64.zip` | Unzip and run `anime_desktop.exe`. For portable use, install Node.js 20 or newer first (the Setup installer handles this automatically). |
+| **Android (64-bit ARM)** | `AnimeWatcher-1.0.2-android-arm64.apk` | Install on Android 7.0 or newer. Everything the app needs is already inside the APK — no PC companion or extra downloads. |
 
-All files are on the [GitHub Releases page](https://github.com/PiyushKaushik01/AnimeWatcherPersonal/releases/latest), along with `SHA256SUMS-1.0.1.txt` if you want to verify your download.
+All files are on the [GitHub Releases page](https://github.com/PiyushKaushik01/AnimeWatcherPersonal/releases/latest), along with `SHA256SUMS-1.0.2.txt` if you want to verify your download.
 
 ### Windows quick start
 
-1. Download and run `AnimeWatcher-1.0.1-Setup.exe`.
+1. Download and run `AnimeWatcher-1.0.2-Setup.exe`.
 2. Follow the installer — it can set up Node.js for you and create your shortcuts.
 3. Open **AnimeWatcher** and start watching.
 
 ### Android quick start
 
-1. Download `AnimeWatcher-1.0.1-android-arm64.apk` on your phone or tablet.
+1. Download `AnimeWatcher-1.0.2-android-arm64.apk` on your phone or tablet.
 2. Open the file and allow installation from that app if Android asks.
 3. Launch **AnimeWatcher** — streaming and manga both work on the phone on their own.
 
@@ -109,4 +109,4 @@ No analytics, no telemetry, no account required just to browse. Your preferences
 
 Found a bug or have an idea? Open an issue on [GitHub Issues](https://github.com/PiyushKaushik01/AnimeWatcherPersonal/issues).
 
-If you're a developer, platform build instructions live in [AnimeDesktop/README.md](AnimeDesktop/README.md). Release highlights for this version are in [RELEASE_NOTES-1.0.1.md](RELEASE_NOTES-1.0.1.md).
+If you're a developer, platform build instructions live in [AnimeDesktop/README.md](AnimeDesktop/README.md). Release highlights for this version are in [RELEASE_NOTES-1.0.2.md](RELEASE_NOTES-1.0.2.md).

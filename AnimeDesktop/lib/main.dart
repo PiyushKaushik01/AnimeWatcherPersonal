@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'app/anime_app.dart';
 import 'mobile/mobile_ui.dart';
 import 'services/app_paths.dart';
+import 'services/app_update_service.dart';
 import 'services/local_server.dart';
 import 'services/profile_store.dart';
 import 'services/supabase_auth.dart';
@@ -73,6 +74,7 @@ Future<void> main() async {
     await preferences.clearAniListSession();
   }
 
+  await loadInstalledAppVersion();
   runApp(
     MultiProvider(
       providers: [
