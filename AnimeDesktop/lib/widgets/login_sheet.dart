@@ -24,8 +24,8 @@ class LoginOutcome {
   final String? listPath;
 }
 
-/// The one way into the app: AniList, or a local account that is mirrored to
-/// the app's backend by username.
+/// The one way into the app: AniList, signed in directly from this device, or
+/// a local account that stays on this device.
 ///
 /// [linkTo] opens the sheet focused on connecting AniList to an existing local
 /// profile instead of creating a new one.
@@ -288,7 +288,7 @@ class _LoginSheetState extends State<_LoginSheet> {
   Future<void> _pickList() async {
     final file = await pickFile(
       title: 'Import an anime list',
-      filter: 'MAL XML / AniList CSV|*.xml;*.csv|All files|*.*',
+      filter: 'MAL XML / AniList CSV / JSON|*.xml;*.csv;*.json|All files|*.*',
     );
     if (file != null && mounted) setState(() => _listPath = file);
   }
@@ -337,9 +337,8 @@ class _LoginSheetState extends State<_LoginSheet> {
                                         'your browser, then redirects you back '
                                         'here.'
                                   : 'A profile is the name and picture saved '
-                                        'with your account. Log in with the '
-                                        'same username on another PC to get '
-                                        'it back.',
+                                        'on this device. Local accounts stay '
+                                        'here and are not uploaded.',
                               style: TextStyle(
                                 color: p.textSecondary,
                                 fontSize: 12.5,
@@ -510,8 +509,7 @@ class _LoginSheetState extends State<_LoginSheet> {
                         if (handle.isNotEmpty) ...[
                           const SizedBox(height: 6),
                           Text(
-                            'Another PC that uses @$handle finds this '
-                            'account again.',
+                            'Saved only on this device.',
                             style: TextStyle(
                               color: p.textMuted,
                               fontSize: 11,
@@ -575,7 +573,8 @@ class _LoginSheetState extends State<_LoginSheet> {
                             Expanded(
                               child: Text(
                                 _listPath == null
-                                    ? 'Bring a MAL XML or AniList CSV later'
+                                    ? 'Bring a MAL XML, AniList CSV or JSON '
+                                          'export later'
                                     : _fileName(_listPath!),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -649,8 +648,9 @@ class _LoginSheetState extends State<_LoginSheet> {
                   ],
                   const SizedBox(height: 18),
                   Text(
-                    'Profiles are shared through the app, so signing in on '
-                    'another PC finds the same name and picture.',
+                    'Local accounts and their anime lists stay on this device. '
+                    'Use Export to back up or move your list as CSV, XML or '
+                    'JSON. AniList lists sync directly with AniList.',
                     style: TextStyle(
                       color: p.textMuted,
                       fontSize: 10.5,
@@ -705,8 +705,7 @@ class _LoginSheetState extends State<_LoginSheet> {
     final text = error.toString().replaceFirst('Exception: ', '').trim();
     // AniList answers some failures with JSON; never show that to a person.
     if (text.startsWith('{') || text.contains('"error"')) {
-      return 'AniList did not accept the sign-in. Check the app secret and '
-          'try again.';
+      return 'AniList did not accept the sign-in. Try again.';
     }
     return text;
   }

@@ -12,10 +12,12 @@ import '../services/profile_store.dart';
 import '../state/app_preferences.dart';
 import '../state/user_library.dart';
 import '../theme/app_theme.dart';
+import 'list_export_flow.dart';
 import 'list_import_flow.dart';
 import 'login_sheet.dart';
 import 'profile_avatar.dart';
 
+export 'list_export_flow.dart';
 export 'list_import_flow.dart';
 
 /// The sidebar identity chip. Signed out it is the way in; signed in it shows
@@ -132,8 +134,15 @@ class _ProfileMenuButtonState extends State<ProfileMenuButton> {
           context,
           p,
           icon: Icons.upload_file_rounded,
-          label: 'Import list (XML / CSV)',
+          label: 'Import list (XML / CSV / JSON)',
           onPressed: () => showImportListFlow(host),
+        ),
+        _item(
+          context,
+          p,
+          icon: Icons.download_rounded,
+          label: 'Export list (CSV / XML / JSON)',
+          onPressed: () => showExportListFlow(host),
         ),
         if (!profile.isAniList)
           _item(
@@ -407,9 +416,8 @@ Future<void> showProfileEditor(
                 Text(
                   profile?.isAniList == true
                       ? 'Your AniList picture is used unless you choose one.'
-                      : 'The name and picture are saved with this account, so '
-                            'they come back when you log in with '
-                            '@${profile?.username ?? ''}.',
+                      : 'The name and picture are saved on this device with '
+                            'this account.',
                   style: TextStyle(
                     color: p.textMuted,
                     fontSize: 11.5,
@@ -546,8 +554,12 @@ Future<void> _removeProfile(BuildContext context, AppProfile profile) async {
     builder: (dialogContext) => AlertDialog(
       title: const Text('Remove this profile?'),
       content: Text(
-        '${profile.name} is removed from this PC. The account stays on the '
-        'app backend, so logging in with the same name brings it back.',
+        profile.isAniList
+            ? '${profile.name} is removed from this device and its saved '
+                  'AniList sign-in is forgotten. Your AniList account itself '
+                  'is not changed.'
+            : '${profile.name} is removed from this device. The name and '
+                  'picture saved here are forgotten.',
       ),
       actions: [
         TextButton(

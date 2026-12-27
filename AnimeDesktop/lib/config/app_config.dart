@@ -1,43 +1,19 @@
-/// Hosted services this build talks to.
+/// Settings for the services this build talks to directly.
 ///
-/// Both values are public client credentials: a Supabase publishable key is
-/// designed to be shipped inside an app, and AniList's authorisation-code flow
-/// needs only the client id in the build. The app secret is never shipped: the
-/// code is exchanged by the `anilist-token` Edge Function, which keeps the
-/// secret in Supabase's own environment.
+/// Everything runs client-side: AniList sign-in uses the OAuth implicit grant
+/// with only the public application id below, and accounts and anime lists
+/// stay on the device.
 class AppConfig {
   const AppConfig._();
-
-  /// Supabase project that hosts accounts and profile sync.
-  static const supabaseUrl = 'https://qsltdtnsuzldgdnwapki.supabase.co';
-
-  /// Public publishable key for [supabaseUrl].
-  ///
-  /// Row-level security limits this key to the app's own tables.
-  static const supabaseAnonKey =
-      'sb_publishable_n_qD5camIbMMDCHF0qzVTw_7uRa8Y0j';
 
   /// AniList application id. Register
   /// [anilistRedirect] as the redirect URL of that application.
   static const anilistClientId = '59258';
 
   /// Loopback address AniList sends the browser back to. Both desktop and
-  /// Android listen here, so the authorisation request, browser redirect and
-  /// token exchange all use the same registered redirect URL.
+  /// Android listen here, so the authorisation request and browser redirect
+  /// use the same registered redirect URL.
   static const anilistRedirect = 'http://127.0.0.1:43821/callback';
-
-  /// Edge Function that trades an AniList code for a token server-side.
-  static const anilistTokenFunction = 'anilist-token';
-
-  /// Optional direct-exchange secret for local builds only:
-  /// `flutter build windows --dart-define=ANILIST_CLIENT_SECRET=…`.
-  /// Normal builds leave this empty and use [anilistTokenFunction].
-  static const anilistClientSecret = String.fromEnvironment(
-    'ANILIST_CLIENT_SECRET',
-  );
-
-  static bool get hasSupabase =>
-      supabaseUrl.trim().isNotEmpty && supabaseAnonKey.trim().isNotEmpty;
 
   static bool get hasAniList => anilistClientId.trim().isNotEmpty;
 }

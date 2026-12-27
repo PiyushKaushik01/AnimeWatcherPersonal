@@ -60,4 +60,4 @@ flutter build apk --release   # builds the arm64 bundle with the embedded runtim
 
 - Keep the version in sync across `pubspec.yaml` (`version: 1.0.2+9`), `lib/services/app_update_service.dart` (`fallbackAppVersion`) and `installer/AnimeWatcher.nsi`. Release tags use `v<version>`.
 - Windows release staging and the NSIS installer scripts live in the repository root (`installer/AnimeWatcher.nsi`, `installer/build-installer.ps1`).
-- Accounts and profile sync use the Supabase project configured in `lib/config/app_config.dart`.
+- Everything runs on-device. AniList sign-in uses the OAuth implicit grant directly (no client secret or backend), and local profiles, lists and history stay in the app data folder. Lists can be exported and imported as CSV, XML or JSON from the profile menu.

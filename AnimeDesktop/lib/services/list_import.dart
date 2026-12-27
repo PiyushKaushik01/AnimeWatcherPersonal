@@ -40,8 +40,9 @@ class ImportSummary {
   bool get isEmpty => entries.isEmpty;
 }
 
-/// Reads MyAnimeList XML exports and AniList CSV exports, then resolves each
-/// row against AniList so imported entries get real artwork and ids.
+/// Reads MyAnimeList XML, AniList CSV and AnimeWatcher CSV/XML/JSON exports.
+/// XML and CSV rows are resolved against AniList so imported entries get real
+/// artwork and ids; AnimeWatcher JSON exports already hold complete entries.
 class ListImportService {
   const ListImportService();
 
@@ -54,10 +55,47 @@ class ListImportService {
     final name = file.uri.pathSegments.isEmpty
         ? path
         : file.uri.pathSegments.last;
-    final looksXml = text.trimLeft().startsWith('<');
+    final trimmed = text.trimLeft();
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      final entries = _parseJson(trimmed);
+      if (entries != null) {
+        return ImportSummary(
+          entries: entries,
+          sourceName: name,
+          parsed: entries.length,
+          unresolved: 0,
+        );
+      }
+    }
+    final looksXml = trimmed.startsWith('<');
     final rows = looksXml ? _parseMalXml(text) : _parseCsv(text);
     onProgress?.call('Matching ${rows.length} entries with AniList…');
     return _resolve(rows, name, onProgress);
+  }
+
+  /// AnimeWatcher JSON exports already contain full entries, so they restore
+  /// offline without matching anything through AniList.
+  List<AnimeMedia>? _parseJson(String text) {
+    try {
+      final decoded = jsonDecode(text);
+      final raw = decoded is List
+          ? decoded
+          : decoded is Map<String, dynamic> && decoded['entries'] is List
+          ? decoded['entries'] as List
+          : null;
+      if (raw == null) return null;
+      final entries = <AnimeMedia>[];
+      for (final item in raw) {
+        if (item is! Map<String, dynamic>) continue;
+        if (item['title'] is Map || item['mediaListEntry'] is Map) {
+          final media = AnimeMedia.fromJson(item);
+          if (media.id > 0) entries.add(media);
+        }
+      }
+      return entries;
+    } on Object {
+      return null;
+    }
   }
 
   List<ImportRow> _parseMalXml(String text) {
@@ -65,14 +103,17 @@ class ListImportService {
     final rows = <ImportRow>[];
     for (final node in document.findAllElements('anime')) {
       String child(String tag) => node.getElement(tag)?.innerText.trim() ?? '';
-      final malId = int.tryParse(child('series_animedb_id'));
+      final rawMalId = int.tryParse(child('series_animedb_id'));
+      final malId = rawMalId != null && rawMalId > 0 ? rawMalId : null;
       final title = child('series_title');
       if (title.isEmpty && malId == null) continue;
+      var status = _mapStatus(child('my_status'));
+      if (child('my_rewatching') == '1') status = 'REPEATING';
       rows.add(
         ImportRow(
           malId: malId,
           title: title,
-          status: _mapStatus(child('my_status')),
+          status: status,
           progress: int.tryParse(child('my_watched_episodes')) ?? 0,
           score: double.tryParse(child('my_score')),
         ),

@@ -10,7 +10,8 @@ import '../theme/app_theme.dart';
 import '../mobile/mobile_ui.dart';
 import '../mobile/widgets/mobile_sheet.dart';
 
-/// Pick a MAL XML / AniList CSV export, resolve it, then ask how to apply it.
+/// Pick a MAL XML / AniList CSV / AnimeWatcher export, resolve it, then ask
+/// how to apply it.
 ///
 /// [presetPath] skips the file picker so the login sheet can hand a list over
 /// directly.
@@ -22,7 +23,8 @@ Future<void> showImportListFlow(
       presetPath ??
       await pickFile(
         title: 'Import an anime list',
-        filter: 'MAL XML / AniList CSV|*.xml;*.csv|All files|*.*',
+        filter:
+            'MAL XML / AniList CSV / JSON|*.xml;*.csv;*.json|All files|*.*',
       );
   if (path == null || !context.mounted) return;
   final mobile = MobileUi.enabled;

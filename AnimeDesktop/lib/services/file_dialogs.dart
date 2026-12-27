@@ -1,9 +1,88 @@
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
+
+/// Opens the platform "save file" dialog, writes [bytes] to the chosen file and
+/// returns a path or URI for the saved file. Returns null when cancelled.
+Future<String?> saveFile({
+  required String title,
+  required String fileName,
+  required List<int> bytes,
+  String filter = 'All files|*.*',
+  String mimeType = 'application/octet-stream',
+}) async {
+  if (!Platform.isWindows) {
+    try {
+      final uri = await FilePicker.saveFile(
+        dialogTitle: title,
+        fileName: fileName,
+        bytes: Uint8List.fromList(bytes),
+        mimeType: mimeType,
+      );
+      if (uri == null) return null;
+      return uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
+    } on Object {
+      return null;
+    }
+  }
+  final path = _savePath(title, fileName, filter);
+  if (path == null) return null;
+  try {
+    await File(path).writeAsBytes(bytes, flush: true);
+  } on Object {
+    return null;
+  }
+  return path;
+}
+
+String? _savePath(String title, String fileName, String filter) {
+  final open = calloc.allocate<_OpenFileNameW>(sizeOf<_OpenFileNameW>());
+  final file = calloc.allocate<Uint16>(_maxPath * 2).cast<Utf16>();
+  final filterPtr = _filterToNative(filter);
+  final titlePtr = title.toNativeUtf16(allocator: calloc);
+  final nameUnits = fileName.codeUnits;
+  final dot = fileName.lastIndexOf('.');
+  final extension = dot <= 0 ? '' : fileName.substring(dot + 1);
+  final extensionPtr = extension.isEmpty
+      ? nullptr.cast<Utf16>()
+      : extension.toNativeUtf16(allocator: calloc);
+  try {
+    open.ref
+      ..size = sizeOf<_OpenFileNameW>()
+      ..owner = _foregroundWindow()
+      ..filter = filterPtr
+      ..file = file
+      ..maxFile = _maxPath
+      ..title = titlePtr
+      ..defaultExtension = extensionPtr
+      ..flags =
+          _ofnExplorer |
+          _ofnPathMustExist |
+          _ofnOverwritePrompt |
+          _ofnNoChangeDir |
+          _ofnHideReadOnly;
+    final buffer = file.cast<Uint16>().asTypedList(nameUnits.length + 1);
+    for (var i = 0; i < nameUnits.length; i++) {
+      buffer[i] = nameUnits[i];
+    }
+    buffer[nameUnits.length] = 0;
+    if (_getSaveFileName(open) == 0) return null;
+    final path = file.toDartString().trim();
+    return path.isEmpty ? null : path;
+  } on Object {
+    return null;
+  } finally {
+    calloc.free(open);
+    calloc.free(file);
+    calloc.free(filterPtr);
+    calloc.free(titlePtr);
+    if (extensionPtr != nullptr.cast<Utf16>()) calloc.free(extensionPtr);
+  }
+}
 
 /// Opens the platform "open file" dialog and returns the chosen path.
 ///
@@ -105,9 +184,12 @@ const _ofnNoChangeDir = 0x00000008;
 const _ofnPathMustExist = 0x00000800;
 const _ofnFileMustExist = 0x00001000;
 const _ofnExplorer = 0x00080000;
+const _ofnOverwritePrompt = 0x00000002;
 
 typedef _GetOpenFileNameNative = Int32 Function(Pointer<_OpenFileNameW>);
 typedef _GetOpenFileNameDart = int Function(Pointer<_OpenFileNameW>);
+typedef _GetSaveFileNameNative = Int32 Function(Pointer<_OpenFileNameW>);
+typedef _GetSaveFileNameDart = int Function(Pointer<_OpenFileNameW>);
 typedef _GetForegroundWindowNative = IntPtr Function();
 typedef _GetForegroundWindowDart = int Function();
 
@@ -117,6 +199,10 @@ final _user32 = DynamicLibrary.open('user32.dll');
 final _getOpenFileName = _comdlg32
     .lookupFunction<_GetOpenFileNameNative, _GetOpenFileNameDart>(
       'GetOpenFileNameW',
+    );
+final _getSaveFileName = _comdlg32
+    .lookupFunction<_GetSaveFileNameNative, _GetSaveFileNameDart>(
+      'GetSaveFileNameW',
     );
 final _getForegroundWindow = _user32
     .lookupFunction<_GetForegroundWindowNative, _GetForegroundWindowDart>(

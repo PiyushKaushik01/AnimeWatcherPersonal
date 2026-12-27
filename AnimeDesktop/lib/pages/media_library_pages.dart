@@ -1689,6 +1689,25 @@ class _MyListPageState extends State<MyListPage> {
                         ),
                       ),
                     ),
+                    OutlinedButton.icon(
+                      onPressed: _entries.isEmpty
+                          ? null
+                          : () => showExportListFlow(context),
+                      icon: const Icon(Icons.download_rounded, size: 18),
+                      label: const Text('Export'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 43),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
                     FilledButton.icon(
                       onPressed: token == null ? null : _openAdd,
                       icon: const Icon(Icons.add_rounded, size: 19),
@@ -1910,7 +1929,7 @@ class _MyListPageState extends State<MyListPage> {
               title: 'Your list lives here',
               text:
                   'Sign in with AniList from the profile button, or import a '
-                  'MAL XML / AniList CSV list to fill this page.',
+                  'MAL XML / AniList CSV / JSON list to fill this page.',
               action: 'Import a list',
               onAction: () => showImportListFlow(context),
               palette: palette,

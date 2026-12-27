@@ -124,9 +124,8 @@ Future<void> showMobileProfileEditor(
                 Text(
                   profile?.isAniList == true
                       ? 'Your AniList picture is used unless you choose one.'
-                      : 'The name and picture are saved with this account, so '
-                            'they come back when you log in with '
-                            '@${profile?.username ?? ''}.',
+                      : 'The name and picture are saved on this device with '
+                            'this account.',
                   style: TextStyle(
                     color: p.textMuted,
                     fontSize: 12,
@@ -263,9 +262,12 @@ Future<bool> showMobileRemoveProfileConfirm(
             ),
             const SizedBox(height: 10),
             Text(
-              'The profile is removed from this device. The account stays on '
-              'the app backend, so logging in with the same name brings it '
-              'back.',
+              profile.isAniList
+                  ? '${profile.name} is removed from this device and its '
+                        'saved AniList sign-in is forgotten. Your AniList '
+                        'account itself is not changed.'
+                  : '${profile.name} is removed from this device. The name '
+                        'and picture saved here are forgotten.',
               style: TextStyle(
                 color: p.textSecondary,
                 fontSize: 13,

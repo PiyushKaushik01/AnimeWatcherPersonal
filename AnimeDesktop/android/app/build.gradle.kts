@@ -452,7 +452,7 @@ android {
                 signingConfigs.getByName("debug")
             }
             // Keep every plugin class reachable; the app relies on reflection
-            // inside media_kit, webview and the Supabase client.
+            // inside media_kit and webview.
             isMinifyEnabled = false
             isShrinkResources = false
         }

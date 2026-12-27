@@ -1,8 +1,7 @@
 enum ProfileKind { local, anilist }
 
-/// A person using the app. Profiles are the same on every install: a local
-/// account is identified by its username and mirrored to the app's backend so
-/// another PC can pick the name and picture up again.
+/// A person using the app. Local accounts stay on this device and are
+/// identified by their username; AniList profiles are linked to an AniList id.
 class AppProfile {
   const AppProfile({
     required this.id,
@@ -19,8 +18,8 @@ class AppProfile {
   final String id;
   final String name;
 
-  /// Backend key for the account. Empty on profiles created before accounts
-  /// were mirrored.
+  /// Local profile key. Empty on profiles created before usernames were
+  /// stored.
   final String username;
   final ProfileKind kind;
 

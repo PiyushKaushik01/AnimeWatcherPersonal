@@ -101,10 +101,18 @@ class _MobileProfileSheet extends StatelessWidget {
                 const SizedBox(height: 8),
                 _SheetAction(
                   icon: Icons.upload_file_rounded,
-                  label: 'Import a MAL XML / AniList CSV list',
+                  label: 'Import list (XML / CSV / JSON)',
                   onTap: () {
                     Navigator.pop(context);
                     _afterSheet(() => showImportListFlow(pageContext));
+                  },
+                ),
+                _SheetAction(
+                  icon: Icons.download_rounded,
+                  label: 'Export list (CSV / XML / JSON)',
+                  onTap: () {
+                    Navigator.pop(context);
+                    _afterSheet(() => showExportListFlow(pageContext));
                   },
                 ),
               ] else ...[
@@ -177,10 +185,18 @@ class _MobileProfileSheet extends StatelessWidget {
                   ),
                 _SheetAction(
                   icon: Icons.upload_file_rounded,
-                  label: 'Import list (XML / CSV)',
+                  label: 'Import list (XML / CSV / JSON)',
                   onTap: () {
                     Navigator.pop(context);
                     _afterSheet(() => showImportListFlow(pageContext));
+                  },
+                ),
+                _SheetAction(
+                  icon: Icons.download_rounded,
+                  label: 'Export list (CSV / XML / JSON)',
+                  onTap: () {
+                    Navigator.pop(context);
+                    _afterSheet(() => showExportListFlow(pageContext));
                   },
                 ),
                 _SheetAction(

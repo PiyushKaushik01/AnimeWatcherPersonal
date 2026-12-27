@@ -11,6 +11,7 @@ import '../../state/user_library.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_motion.dart';
 import '../../widgets/list_entry_editor.dart';
+import '../../widgets/list_export_flow.dart';
 import '../mobile_ui.dart';
 import '../widgets/mobile_common.dart';
 import '../widgets/mobile_sheet.dart';
@@ -411,6 +412,14 @@ class _MobileMyListPageState extends State<MobileMyListPage> {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (entries.isNotEmpty) ...[
+                      MobileCircleButton(
+                        icon: Icons.download_rounded,
+                        tooltip: 'Export list',
+                        onTap: () => showExportListFlow(context),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     if (token != null) ...[
                       MobileCircleButton(
                         icon: Icons.refresh_rounded,
@@ -555,7 +564,8 @@ class _MobileMyListPageState extends State<MobileMyListPage> {
                   title: 'Your list is empty',
                   text: token == null
                       ? 'Search AniList to add your first anime, or import a '
-                            'MAL / AniList export from your profile.'
+                            'MAL XML / AniList CSV / JSON export from your '
+                            'profile.'
                       : 'Search AniList to add your first anime, or start '
                             'watching something from Discover.',
                   actionLabel: 'Add anime',

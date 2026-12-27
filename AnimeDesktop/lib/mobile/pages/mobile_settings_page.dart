@@ -319,8 +319,7 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                     icon: Icons.person_rounded,
                     title: 'Account',
                     subtitle:
-                        'Profiles keep each viewer’s list and history '
-                        'separate on this device.',
+                        'Local profiles and sign-ins stay on this device.',
                     children: [
                       ListenableBuilder(
                         listenable: store,
