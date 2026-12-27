@@ -48,9 +48,12 @@ class AniListAuthService {
           'try again.',
         );
       }
+      // AniList's implicit grant takes only client_id and response_type; the
+      // redirect comes from the URL registered on the AniList application.
+      // Sending redirect_uri here makes AniList reject the request with
+      // unsupported_grant_type.
       final auth = Uri.https('anilist.co', '/api/v2/oauth/authorize', {
         'client_id': id,
-        'redirect_uri': redirect,
         'response_type': 'token',
       });
       if (!await _openBrowser(auth)) {
