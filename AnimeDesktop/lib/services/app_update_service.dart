@@ -9,16 +9,16 @@ import 'package:path_provider/path_provider.dart';
 
 /// Fallback used only when platform metadata cannot be read (for example in
 /// tests). Keep in sync with `version:` in pubspec.yaml.
-const String fallbackAppVersion = '1.0.2';
+const String fallbackAppVersion = '1.0.3';
 
-/// The running installed package's version (for example `1.0.2`).
+/// The running installed package's version (for example `1.0.3`).
 ///
 /// [loadInstalledAppVersion] fills this from the platform's package metadata so
 /// the version shown in the app always matches the binary that is running,
 /// including right after an in-app update.
 String appVersion = fallbackAppVersion;
 
-/// The running installed package's build number (for example `9`).
+/// The running installed package's build number (for example `10`).
 String appBuildNumber = '';
 
 /// Reads the version of the installed binary from platform package metadata.

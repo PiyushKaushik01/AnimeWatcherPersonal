@@ -2,9 +2,9 @@
 
 **Your anime, all in one place — for Windows PC and Android.**
 
-AnimeWatcher is a native app for discovering anime, syncing your AniList list, watching episodes in a reliable player, and reading manga. Version **1.0.2** is the latest release for both Windows and Android.
+AnimeWatcher is a native app for discovering anime, syncing your AniList list, watching episodes in a reliable player, and reading manga. Version **1.0.3** is the latest release for both Windows and Android.
 
-> Looking for downloads and the full feature tour? Start with the [main README](../README.md) or the [1.0.2 release notes](../RELEASE_NOTES-1.0.2.md).
+> Looking for downloads and the full feature tour? Start with the [main README](../README.md) or the [1.0.3 release notes](../RELEASE_NOTES-1.0.3.md).
 
 ## Install
 
@@ -58,6 +58,6 @@ flutter build windows --release
 flutter build apk --release   # builds the arm64 bundle with the embedded runtime
 ```
 
-- Keep the version in sync across `pubspec.yaml` (`version: 1.0.2+9`), `lib/services/app_update_service.dart` (`fallbackAppVersion`) and `installer/AnimeWatcher.nsi`. Release tags use `v<version>`.
+- Keep the version in sync across `pubspec.yaml` (`version: 1.0.3+10`), `lib/services/app_update_service.dart` (`fallbackAppVersion`), `windows/runner/Runner.rc` (fallback numeric and string versions) and `installer/AnimeWatcher.nsi`. Release tags use `v<version>`.
 - Windows release staging and the NSIS installer scripts live in the repository root (`installer/AnimeWatcher.nsi`, `installer/build-installer.ps1`).
 - Everything runs on-device. AniList sign-in uses the OAuth implicit grant directly (no client secret or backend), and local profiles, lists and history stay in the app data folder. Lists can be exported and imported as CSV, XML or JSON from the profile menu.
